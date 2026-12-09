@@ -1,0 +1,11 @@
+{
+  "name": "token-desk",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Keys are secrets, never vars (`npx wrangler secret put NAME`, or .dev.vars locally): CG_API_KEY, and
+  // SOLANA_RPC_URL when it is a keyed RPC such as Helius (unset = the public node).
+  "vars": {
+    "CG_PLAN": "demo",
+    "JUP_API": "https://lite-api.jup.ag/swap/v1"
+  }
+}
