@@ -100,6 +100,12 @@ export function LocksCard({ desk, locks }: { desk: Desk; locks: UseQueryResult<T
         <LocksBody desk={desk} l={locks.data} />
       )}
       <Muted>
+        {locks.data?.sources.some((s) => s.status === 'ok')
+          ? `Searched ${locks.data.sources
+              .filter((s) => s.status === 'ok')
+              .map((s) => s.name)
+              .join(' and ')}. `
+          : ''}
         A lock releases its tokens on a date, all at once and with no notice. A team vault gives notice before every
         move.
       </Muted>
@@ -115,6 +121,9 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
   const dec = desk.chain?.decimals ?? 0
   const amount = (raw: string) => `${amountText(raw, dec)} ${sym}${shareText(raw, desk)}`
   const read = l.sources.filter((s) => s.status === 'ok').map((s) => s.name)
+  // With a source unread, every figure covers only the locks that were read: no passes, and said so.
+  const partial = read.length < l.sources.length
+  const within = partial ? ` in the ${read.join(' and ')} locks read` : ''
   const share =
     l.lockedPct == null
       ? amount(l.locked)
@@ -136,11 +145,17 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
           />
         ))}
       {!read.length ? null : l.count === 0 ? (
-        <FindingRow finding={{ text: `No ${read.join(' or ')} lock holds ${sym} right now`, tone: 'info' }} />
+        <FindingRow
+          finding={{
+            text: `No ${read.join(' or ')} lock holds ${sym} right now`,
+            tone: partial ? 'unknown' : 'info',
+          }}
+        />
       ) : (
         <>
           <Text className={`text-base leading-6 ${INK}`}>
-            {share} is locked in {plural(l.count, 'lock', 'locks')} ({read.join(' and ')}).
+            {partial ? `In ${read.join(' and ')} alone, ${share.replace(/^U/, 'u')}` : share} is locked in{' '}
+            {plural(l.count, 'lock', 'locks')}.
           </Text>
           <FindingRow
             finding={
@@ -150,11 +165,13 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
                     text: `Next unlock: ${amount(l.nextUnlock.raw)} on ${dateText(l.nextUnlock.at)}`,
                     tone: l.nextUnlock.at - now < 30 * DAY ? 'warn' : 'info',
                   }
-                : { text: 'No unlock of 0.01% of the supply or more is coming', tone: 'ok' }
+                : { text: `No unlock of 0.01% of the supply or more is coming${within}`, tone: partial ? 'info' : 'ok' }
             }
           />
           {l.allUnlockedAt ? (
-            <FindingRow finding={{ text: `Everything is unlocked by ${dateText(l.allUnlockedAt)}`, tone: 'info' }} />
+            <FindingRow
+              finding={{ text: `Everything${within} is unlocked by ${dateText(l.allUnlockedAt)}`, tone: 'info' }}
+            />
           ) : l.neverUnlock ? (
             <FindingRow
               finding={{
@@ -166,8 +183,10 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
           {l.cancelable.count ? (
             <Line
               good={false}
-              text={`${plural(l.cancelable.count, 'lock', 'locks')} (${amount(l.cancelable.raw)}) can be cancelled by whoever made ${l.cancelable.count === 1 ? 'it' : 'them'}: those tokens can come back early`}
+              text={`${plural(l.cancelable.count, 'lock', 'locks')} holding ${amount(l.cancelable.raw)} can be cancelled by whoever made ${l.cancelable.count === 1 ? 'it' : 'them'}: those tokens can come back early`}
             />
+          ) : partial ? (
+            <FindingRow finding={{ text: `None of the locks read can be cancelled early`, tone: 'info' }} />
           ) : (
             <Line good text="None of them can be cancelled early by whoever made them" />
           )}
