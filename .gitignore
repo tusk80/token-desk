@@ -41,3 +41,9 @@ app-example
 # generated native folders
 /ios
 /android
+
+# AI assistant files that ship with the Solana Mobile template, and local git worktrees.
+# Kept on disk, not part of the app.
+.agents/
+.claude/
+skills-lock.json
