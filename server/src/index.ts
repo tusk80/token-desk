@@ -2,8 +2,34 @@
 //   GET /api/desk?mint=           token, authorities, every pool, price gaps
 //   GET /api/flow?mint=&pools=a,b  wallet flow and wash evidence from recent trades (max 3 pools)
 //   GET /api/depth?mint=          what selling/buying $1K/$10K/$50K really costs (Jupiter quotes)
+//   GET /api/vault?mint=&wallet=  the team's vault: what it holds, its rules, pending moves (Squads v4)
+//   POST /api/vault/{lock,propose,vote,execute}?mint=   unsigned vault transactions for the phone to sign
 
+import * as multisig from "@sqds/multisig";
+import { PublicKey } from "@solana/web3.js";
+import { Buffer } from "buffer";
 import { DEPTH_REF_USD, DEPTH_SIZES_USD, depthCost, normalizePools, normalizeTrades, priceGaps, walletFlow, type DepthPoint, type RawPool, type RawTrade } from "./engine";
+import {
+  InputError,
+  buildExecute,
+  buildLock,
+  buildPropose,
+  buildVote,
+  decodeMultisig,
+  parseKey,
+  parseLock,
+  parsePropose,
+  parseVote,
+  proposalAddresses,
+  proposalIndexes,
+  readVault,
+  tokenAccountAmount,
+  tokenAccountOf,
+  tokenAccountOwner,
+  vaultOf,
+  type Token,
+} from "./vault";
+import type { TeamVault, VaultLookup } from "./vault-types";
 
 interface Env {
   CG_API_KEY: string;
@@ -49,6 +75,9 @@ interface MintState {
   mintAuthority: string | null;
   freezeAuthority: string | null;
   extensions: string[];
+  supply: string; // raw units
+  name: string | null; // from the token's own metadata, for tokens CoinGecko doesn't list yet
+  symbol: string | null;
 }
 
 // A keyed RPC (Helius) can be set as the SOLANA_RPC_URL secret; the keyless public node is the fallback.
@@ -70,9 +99,10 @@ async function rpcPost(env: Env, body: string): Promise<{ status: number; text: 
   }
 }
 
-async function readMint(env: Env, mint: string): Promise<MintState | null> {
-  // Switches change rarely; 10 minutes keeps the shared public RPC out of most page loads.
-  return cached(`mint:${mint}`, 600_000, async () => {
+// Switches change rarely: 10 minutes keeps the shared public RPC out of most page loads. Vault reads use a
+// minute, and none right after a vault action, so a team that just locked its switches sees the vault hold them.
+async function readMint(env: Env, mint: string, ttlMs = 600_000): Promise<MintState | null> {
+  return cached(`mint:${mint}`, ttlMs, async () => {
     const res = await rpcPost(env, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [mint, { encoding: "jsonParsed", commitment: "confirmed" }] }));
     // The RPC URL may hold a key, so it never goes into an error.
     if (res.status !== 200) throw new UpstreamError(res.status, `Solana RPC ${res.status}`);
@@ -88,8 +118,58 @@ async function readMint(env: Env, mint: string): Promise<MintState | null> {
       mintAuthority: info.mintAuthority ?? null,
       freezeAuthority: info.freezeAuthority ?? null,
       extensions: (info.extensions ?? []).map((e: { extension: string }) => e.extension),
+      supply: String(info.supply ?? "0"),
+      ...tokenMetadata(info),
     };
   });
+}
+
+const tokenMetadata = (info: any) => {
+  const md = (info.extensions ?? []).find((e: { extension: string }) => e.extension === "tokenMetadata")?.state;
+  return { name: md?.name || null, symbol: md?.symbol || null };
+};
+
+// Name and symbol from the Metaplex metadata account, for a classic SPL token CoinGecko doesn't list yet.
+const METAPLEX = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+const metaplexName = (env: Env, mint: string) =>
+  cached(`metaplex:${mint}`, 600_000, async () => {
+    const [pda] = PublicKey.findProgramAddressSync([Buffer.from("metadata"), METAPLEX.toBuffer(), new PublicKey(mint).toBuffer()], METAPLEX);
+    const [acc] = await accounts(env, [pda]);
+    if (!acc) return null;
+    const b = Buffer.from(acc.data);
+    // key u8, update authority, mint, then name and symbol as u32-length strings padded with zero bytes
+    const str = (at: number) => {
+      const len = b.readUInt32LE(at);
+      return { text: b.subarray(at + 4, at + 4 + len).toString("utf8").replace(/\0/g, "").trim(), next: at + 4 + len };
+    };
+    const name = str(65);
+    const symbol = str(name.next);
+    return { name: name.text || null, symbol: symbol.text || null };
+  });
+
+// One JSON-RPC call through the same retrying node; an RPC error is "couldn't check", so it throws.
+async function rpc<T>(env: Env, method: string, params: unknown[]): Promise<T> {
+  const res = await rpcPost(env, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }));
+  if (res.status !== 200) throw new UpstreamError(res.status, `Solana RPC ${res.status}`);
+  const body: any = JSON.parse(res.text);
+  if (body.error) throw new UpstreamError(502, `Solana RPC error ${body.error.code ?? ""}`);
+  return body.result as T;
+}
+
+type Raw = { data: Uint8Array; owner: string } | null;
+
+async function accounts(env: Env, keys: PublicKey[]): Promise<Raw[]> {
+  if (!keys.length) return [];
+  const r = await rpc<{ value: ({ data: [string, string]; owner: string } | null)[] }>(env, "getMultipleAccounts", [
+    keys.map((k) => k.toBase58()),
+    { encoding: "base64", commitment: "confirmed" },
+  ]);
+  return r.value.map((a) => (a ? { data: Uint8Array.from(Buffer.from(a.data[0], "base64")), owner: a.owner } : null));
+}
+
+async function blockhash(env: Env) {
+  const r = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, "getLatestBlockhash", [{ commitment: "confirmed" }]);
+  return r.value;
 }
 
 const num = (s: unknown): number | null => (s == null || s === "" || !Number.isFinite(Number(s)) ? null : Number(s));
@@ -107,21 +187,24 @@ async function desk(env: Env, mint: string) {
   const chain = settled(chainR);
   if (!info && !token && !chain) {
     const notFound = [infoR, tokenR].every((r) => r.status === "rejected" && r.reason instanceof UpstreamError && r.reason.status === 404);
+    // The chain answered and it isn't a mint: say that, rather than blame CoinGecko for not knowing it.
+    if (notFound && chainR.status === "fulfilled") throw new InputError("That address isn’t a token. Check it’s the token’s mint address, not a wallet or a pool.");
     throw new UpstreamError(notFound ? 404 : 502, "no source answered");
   }
   const pools = poolsR.status === "fulfilled" ? normalizePools(poolsR.value.data, mint) : null;
+  const own = !info && !token && chain?.program === "spl-token" ? await metaplexName(env, mint).catch(() => null) : null;
   const notChecked: string[] = [];
   if (!pools) notChecked.push("its trading pools");
   if (!chain) notChecked.push("the mint's switches on chain");
   if (!info) notChecked.push("holders and creator");
   else if (!info.holders?.distribution_percentage) notChecked.push("holder concentration (CoinGecko has none yet)");
-  notChecked.push(env.CG_PLAN === "pro" ? "" : "named top holders (needs CoinGecko Analyst)");
+  notChecked.push(env.CG_PLAN === "pro" ? "" : "named top holders (not in our CoinGecko plan yet)");
 
   return {
     token: {
       mint,
-      name: info?.name ?? token?.name ?? "Unknown",
-      symbol: info?.symbol ?? token?.symbol ?? "",
+      name: info?.name ?? token?.name ?? chain?.name ?? own?.name ?? "Unknown",
+      symbol: info?.symbol ?? token?.symbol ?? chain?.symbol ?? own?.symbol ?? "",
       image: info?.image?.small ?? info?.image_url ?? null,
       coingeckoId: info?.coingecko_coin_id ?? null,
       priceUsd: num(token?.price_usd),
@@ -213,6 +296,143 @@ async function buyback(env: Env, mint: string, wallet: string, lamports: bigint)
   };
 }
 
+// --- Team vaults ---
+
+async function tokenOf(env: Env, mint: string, ttlMs = 15_000): Promise<Token> {
+  const chain = await readMint(env, mint, ttlMs);
+  if (!chain) throw new InputError("That address isn’t a token mint.");
+  if (chain.program === "other") throw new InputError("This token isn’t on a standard token program.");
+  return { mint, program: chain.program, decimals: chain.decimals, supply: BigInt(chain.supply), mintAuthority: chain.mintAuthority, freezeAuthority: chain.freezeAuthority };
+}
+
+// Squads' fee treasury, from its program config. The creation fee is 0 today; the account is still required.
+const treasury = (env: Env) =>
+  cached("squads:treasury", 3_600_000, async () => {
+    const [cfg] = await accounts(env, [multisig.getProgramConfigPda({})[0]]);
+    if (!cfg) throw new UpstreamError(502, "no Squads program config");
+    return multisig.accounts.ProgramConfig.deserialize(Buffer.from(cfg.data))[0].treasury;
+  });
+
+async function readMultisig(env: Env, key: PublicKey) {
+  const [acc] = await accounts(env, [key]);
+  if (!acc || acc.owner !== multisig.PROGRAM_ID.toBase58()) throw new InputError("That vault doesn’t exist.");
+  return decodeMultisig(acc.data);
+}
+
+// A switch held by a vault points at the vault, not at whoever made it. The vault's first transaction was
+// its creation, paid by the creator: that wallet is the Squads createKey, so the vault can be found again.
+const creatorOf = (env: Env, vault: string) =>
+  cached(`vault-creator:${vault}`, 600_000, async () => {
+    const sigs = await rpc<{ signature: string }[]>(env, "getSignaturesForAddress", [vault, { limit: 1000, commitment: "confirmed" }]);
+    const first = sigs.at(-1);
+    if (!first) return null;
+    const tx = await rpc<any>(env, "getTransaction", [first.signature, { encoding: "json", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]);
+    const payer: string | undefined = tx?.transaction?.message?.accountKeys?.[0];
+    return payer && vaultOf(new PublicKey(payer)).vault.toBase58() === vault ? payer : null;
+  });
+
+// What selling a proposed move at once would cost, against a $100 reference: the same measure as the depth chart.
+async function moveImpact(env: Env, mint: string, raw: bigint, decimals: number) {
+  return cached(`impact:${mint}:${raw}`, 60_000, async () => {
+    const token = await cg<any>(env, `/onchain/networks/solana/tokens/${mint}`).catch(() => null);
+    const price = num(token?.data?.attributes?.price_usd);
+    if (!price) return { usd: null, costPct: null };
+    const usd = (Number(raw) / 10 ** decimals) * price;
+    const ref = await jupQuote(env, mint, USDC, BigInt(Math.floor((DEPTH_REF_USD / price) * 10 ** decimals)));
+    const q = "out" in ref ? await jupQuote(env, mint, USDC, raw) : ref;
+    return { usd, costPct: "out" in q && "out" in ref ? depthCost(usd, q.out, DEPTH_REF_USD, ref.out) : null };
+  });
+}
+
+async function vaultLookup(env: Env, mint: string, wallet: string | null, fresh: boolean): Promise<VaultLookup> {
+  const token = await tokenOf(env, mint, fresh ? 0 : 60_000);
+  const info = await cg<any>(env, `/onchain/networks/solana/tokens/${mint}/info`).catch(() => null);
+  const team = [token.mintAuthority, token.freezeAuthority, info?.data?.attributes?.developer_address, wallet].filter(
+    (a): a is string => isAddress(a ?? null),
+  );
+  // Switches held by an off-curve address may sit in a vault: look up who created it.
+  for (const a of [token.mintAuthority, token.freezeAuthority])
+    if (a && !PublicKey.isOnCurve(new PublicKey(a))) {
+      const c = await creatorOf(env, a).catch(() => null);
+      if (c) team.push(c);
+    }
+  const checked = [...new Set(team)].filter((a) => PublicKey.isOnCurve(new PublicKey(a)));
+  const candidates = checked.map((a) => ({ createdBy: a, ...vaultOf(new PublicKey(a)) }));
+  const found = (await accounts(env, candidates.map((c) => c.multisigPda)))
+    .map((acc, i) => (acc && acc.owner === multisig.PROGRAM_ID.toBase58() ? { ...candidates[i], ms: decodeMultisig(acc.data) } : null))
+    .filter((x) => x !== null);
+
+  const vaults: TeamVault[] = [];
+  let own: TeamVault | null = null;
+  for (const f of found) {
+    const indexes = proposalIndexes(f.ms);
+    const keys = [
+      tokenAccountOf(token, f.vault),
+      ...indexes.flatMap((i) => {
+        const a = proposalAddresses(f.multisigPda, i);
+        return [a.proposal, a.transaction];
+      }),
+    ];
+    const accs = await accounts(env, keys);
+    const holds = accs[0] ? tokenAccountAmount(accs[0].data) : 0n;
+    const v = readVault({
+      multisigPda: f.multisigPda,
+      ms: f.ms,
+      createdBy: f.createdBy,
+      holds,
+      token,
+      proposals: indexes.map((index, k) => ({ index, proposal: accs[1 + 2 * k]?.data ?? null, transaction: accs[2 + 2 * k]?.data ?? null })),
+    });
+    // Receiving token accounts -> the wallets that own them, so "to whom" reads as a wallet.
+    const toAccounts = [...new Set(v.proposals.flatMap((p) => p.actions.map((a) => a.toAccount).filter((x): x is string => !!x)))];
+    const owners = new Map<string, string>();
+    (await accounts(env, toAccounts.map((a) => new PublicKey(a)))).forEach((acc, i) => acc && owners.set(toAccounts[i], tokenAccountOwner(acc.data)));
+    for (const p of v.proposals) {
+      p.actions = p.actions.map(({ toAccount, ...a }) => ("to" in a && toAccount ? { ...a, to: owners.get(toAccount) ?? null } : a));
+      const moving = p.actions.reduce((s, a) => s + (a.kind === "move" ? BigInt(a.amount) : 0n), 0n);
+      if (moving > 0n && (p.status === "active" || p.status === "approved"))
+        p.impact = await moveImpact(env, mint, moving, token.decimals).catch(() => ({ usd: null, costPct: null }));
+    }
+    // A creator's vault that has nothing to do with this token isn't this token's vault...
+    if (holds > 0n || v.switches.mint || v.switches.freeze || v.proposals.some((p) => p.actions.some((a) => a.kind !== "other"))) vaults.push(v);
+    // ...but it is still that wallet's one vault, which a lock would add to under its existing rules.
+    if (wallet && f.createdBy === wallet) own = v;
+  }
+  return { vaults, own, checked, at: new Date().toISOString() };
+}
+
+async function vaultBuild(env: Env, mint: string, what: string, body: unknown) {
+  const token = await tokenOf(env, mint);
+  if (what === "lock") {
+    const input = parseLock(body);
+    const [acc] = await accounts(env, [vaultOf(input.creator).multisigPda]);
+    const existing = acc && acc.owner === multisig.PROGRAM_ID.toBase58() ? decodeMultisig(acc.data) : null;
+    const bh = await blockhash(env);
+    return { ...buildLock(input, token, { existing, treasury: await treasury(env), blockhash: bh.blockhash }), lastValidBlockHeight: String(bh.lastValidBlockHeight) };
+  }
+  if (what === "propose") {
+    const input = parsePropose(body);
+    const [ms, bh] = await Promise.all([readMultisig(env, input.multisig), blockhash(env)]);
+    return { ...buildPropose(input, token, { multisig: ms, blockhash: bh.blockhash }), lastValidBlockHeight: String(bh.lastValidBlockHeight) };
+  }
+  if (what === "vote") {
+    const input = parseVote(body);
+    const [ms, bh] = await Promise.all([readMultisig(env, input.multisig), blockhash(env)]);
+    return { ...buildVote(input, { multisig: ms, blockhash: bh.blockhash }), lastValidBlockHeight: String(bh.lastValidBlockHeight) };
+  }
+  if (what === "execute") {
+    const b: any = body;
+    const input = { member: parseKey(b?.member, "The member"), multisig: parseKey(b?.multisig, "The vault"), index: BigInt(parseVote({ ...b, vote: "approve" }).index) };
+    const [ms, bh] = await Promise.all([readMultisig(env, input.multisig), blockhash(env)]);
+    const read = async (key: PublicKey) => {
+      const [a] = await accounts(env, [key]);
+      return a ? { data: Buffer.from(a.data), owner: new PublicKey(a.owner), lamports: 0, executable: false } : null;
+    };
+    return { ...(await buildExecute(input, { multisig: ms, blockhash: bh.blockhash, read })), lastValidBlockHeight: String(bh.lastValidBlockHeight) };
+  }
+  throw new InputError("Unknown vault action.");
+}
+
 // The phone's Solana calls go through here, so it only needs our one domain: some phone networks
 // can't resolve public RPC hosts (seen on a real device), and a keyed RPC would stay server-side.
 // Read-only methods only: the wallet itself sends transactions, so this can't relay anything.
@@ -252,9 +472,15 @@ export default {
     if (url.pathname === "/rpc" && req.method === "POST") return rpcProxy(req, env);
     const mint = url.searchParams.get("mint");
     if (!url.pathname.startsWith("/api/")) return json({ name: "Token Desk API", data: "CoinGecko API, Solana, Jupiter" });
-    if (!isAddress(mint)) return json({ error: "That isn't a Solana token address." }, 400);
+    if (!isAddress(mint)) return json({ error: "That isn’t a Solana token address." }, 400);
     try {
       if (url.pathname === "/api/desk") return json(await desk(env, mint));
+      if (url.pathname === "/api/vault" && req.method === "GET")
+        return json(await vaultLookup(env, mint, url.searchParams.get("wallet"), url.searchParams.get("fresh") === "1"));
+      if (url.pathname.startsWith("/api/vault/") && req.method === "POST") {
+        const body = await req.json().catch(() => null);
+        return json(await vaultBuild(env, mint, url.pathname.slice("/api/vault/".length), body));
+      }
       if (url.pathname === "/api/flow") {
         const pools = (url.searchParams.get("pools") ?? "").split(",").filter(Boolean);
         if (pools.length === 0 || pools.length > 3 || !pools.every(isAddress)) return json({ error: "Give 1 to 3 pool addresses." }, 400);
@@ -274,8 +500,9 @@ export default {
       }
       return json({ error: "Not found" }, 404);
     } catch (e) {
+      if (e instanceof InputError) return json({ error: e.message }, 400);
       console.log("api error", (e as Error).message);
-      if (e instanceof UpstreamError && e.status === 404) return json({ error: "CoinGecko doesn't know this token." }, 404);
+      if (e instanceof UpstreamError && e.status === 404) return json({ error: "CoinGecko doesn’t know this token yet." }, 404);
       return json({ error: "The data sources are busy. Try again in a minute." }, 502);
     }
   },
