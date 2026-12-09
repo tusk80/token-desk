@@ -47,12 +47,18 @@ export function Panel({ children, title }: { children: ReactNode; title: string 
   )
 }
 
+// A thin ring keeps dark logos visible on the dark theme and light ones on the light theme.
 export function TokenLogo({ size, uri }: { size: number; uri: string | null | undefined }) {
   const style = { borderRadius: size / 2, height: size, width: size }
-  return uri ? (
-    <Image accessibilityIgnoresInvertColors source={{ uri }} style={style} />
-  ) : (
-    <View className="bg-neutral-200 dark:bg-neutral-800" style={style} />
+  return (
+    <View
+      className="overflow-hidden border border-neutral-200 bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800"
+      style={style}
+    >
+      {uri ? (
+        <Image accessibilityIgnoresInvertColors source={{ uri }} style={{ height: '100%', width: '100%' }} />
+      ) : null}
+    </View>
   )
 }
 

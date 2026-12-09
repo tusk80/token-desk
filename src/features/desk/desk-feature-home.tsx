@@ -3,14 +3,14 @@ import { useRouter } from 'expo-router'
 import { Button } from 'heroui-native/button'
 import { Input } from 'heroui-native/input'
 import { Skeleton } from 'heroui-native/skeleton'
-import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { useRef, useState, type ComponentRef } from 'react'
+import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native'
 
 import { DeskAlertsCard } from '@/features/desk/alerts/desk-alerts-card'
 import { useDesk } from '@/features/desk/data-access/desk-api'
 import { useWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { CoinGeckoLink, INK, Label, Signal, SUB, SURFACE, TokenLogo } from '@/features/desk/ui/desk-ui'
-import { byTone, deskFindings, tradeMix, type Finding } from '@/features/desk/ui/findings'
+import { byTone, deskFindings, poolMoney, tradeMix, type Finding } from '@/features/desk/ui/findings'
 import { ago, price, usd } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
@@ -31,10 +31,18 @@ export function DeskFeatureHome() {
   const router = useRouter()
   const { list } = useWatchlist()
   const { isDark } = useTheme()
+  const page = useRef<ComponentRef<typeof ScrollView>>(null)
   const open = (mint: string) => router.push({ pathname: '/desk/[mint]', params: { mint } })
+  // Once the keyboard is up, scroll the address field above it.
+  const reveal = () => {
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      sub.remove()
+      page.current?.scrollToEnd()
+    })
+  }
 
   return (
-    <ShellUiPage>
+    <ShellUiPage ref={page}>
       <View className="gap-2">
         <Text className={`text-3xl font-semibold ${INK}`}>
           {list.length ? 'Your tokens' : 'Your token’s market, every morning'}
@@ -66,7 +74,7 @@ export function DeskFeatureHome() {
 
       <DeskAlertsCard />
 
-      <OpenToken onOpen={open} />
+      <OpenToken onFocus={reveal} onOpen={open} />
 
       <View className="gap-2">
         <Label>Try one: see it as its team would</Label>
@@ -105,6 +113,7 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
         .slice(0, 3)
     : []
   const name = token.symbol || token.name
+  const money = d ? poolMoney(d.pools) : null
   return (
     <Pressable
       accessibilityHint="Opens its desk"
@@ -129,7 +138,9 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
         </View>
         <View className="items-end">
           <Text className={`text-base font-semibold ${INK}`}>{d ? price(d.token.priceUsd) : '–'}</Text>
-          <Text className={`text-xs ${SUB}`}>{d ? `${usd(d.token.liquidityUsd)} in pools` : ' '}</Text>
+          <Text className={`text-xs ${SUB}`}>
+            {money ? `${usd(money.usd)} in ${money.capped ? `top ${money.count} pools` : 'pools'}` : ' '}
+          </Text>
         </View>
         <Ionicons color={mutedColor} name="chevron-forward" size={18} />
       </View>
@@ -148,12 +159,14 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
   )
 }
 
-function OpenToken({ onOpen }: { onOpen: (mint: string) => void }) {
+function OpenToken({ onFocus, onOpen }: { onFocus: () => void; onOpen: (mint: string) => void }) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const go = () => {
+    if (!text.trim()) return setError('Paste a token address or a link first.')
     const mint = extractMint(text)
     if (!mint) return setError('That doesn’t contain a Solana token address.')
+    setText('') // back on this screen, the field is ready for the next token
     onOpen(mint)
   }
   return (
@@ -170,13 +183,14 @@ function OpenToken({ onOpen }: { onOpen: (mint: string) => void }) {
             autoCapitalize="none"
             autoCorrect={false}
             onChangeText={(t) => (setText(t), setError(null))}
-            onSubmitEditing={() => text.trim() && go()}
+            onFocus={onFocus}
+            onSubmitEditing={go}
             placeholder="Address, pump.fun or Jupiter link"
             returnKeyType="go"
             value={text}
           />
         </View>
-        <Button isDisabled={!text.trim()} onPress={go}>
+        <Button onPress={go}>
           <Button.Label>Open</Button.Label>
         </Button>
       </View>

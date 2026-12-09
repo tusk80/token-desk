@@ -7,6 +7,7 @@ import { Pressable, Text, View } from 'react-native'
 
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
 import { INK, SUB, SURFACE } from '@/features/desk/ui/desk-ui'
+import { plural } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { formatError } from '@/features/wallet/util/format-error'
 import { alertsEnabled, disableAlerts, enableAlerts, runChecks } from './alerts-task'
@@ -17,10 +18,14 @@ export function DeskAlertsCard() {
   const { list } = useWatchlist()
   const enabled = useQuery({ queryKey: ['alerts-enabled'], queryFn: alertsEnabled })
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const [result, setResult] = useState<{ names: string; text: string } | null>(null)
   const [open, setOpen] = useState(false)
+  const names = list.map((w) => w.symbol || w.name).join(', ')
+  // A result is about the list it ran on: once the list changes, it no longer shows.
+  const note = result?.names === names ? result.text : null
+  const setNote = (text: string | null) => setResult(text ? { names, text } : null)
 
-  async function act(fn: () => Promise<string>) {
+  async function act(fn: () => Promise<string | null>) {
     setBusy(true)
     setNote(null)
     try {
@@ -37,11 +42,9 @@ export function DeskAlertsCard() {
     act(async () => {
       if (enabled.data) {
         await disableAlerts()
-        return 'Alerts are off.'
+        return null // the title already says "Alerts off"
       }
-      return (await enableAlerts())
-        ? 'Alerts are on.'
-        : 'Notifications are blocked for Token Desk. Allow them in Android settings.'
+      return (await enableAlerts()) ? null : 'Notifications are blocked for Token Desk. Allow them in Android settings.'
     })
 
   return (
@@ -58,9 +61,11 @@ export function DeskAlertsCard() {
           <View className="flex-1">
             <Text className={`font-semibold ${INK}`}>Alerts {enabled.data ? 'on' : 'off'}</Text>
             <Text className={`text-xs ${SUB}`} numberOfLines={1}>
-              {list.length
-                ? `Watching ${list.map((w) => w.symbol || w.name).join(', ')}`
-                : 'Star a token on its desk to watch it.'}
+              {!list.length
+                ? 'Star a token to get alerts about it'
+                : enabled.data
+                  ? `Watching ${names}`
+                  : `Turn on to watch ${names}`}
             </Text>
           </View>
           <Ionicons color={mutedColor} name={open ? 'chevron-up' : 'chevron-down'} size={16} />
@@ -80,19 +85,19 @@ export function DeskAlertsCard() {
             pool opens, a pool drifts off price, the price moves 15% or more, or a switch changes hands. Plus a brief
             every morning after 8:00.
           </Text>
-          {list.length ? (
-            <Text className={`text-xs ${SUB}`}>Watching {list.map((w) => w.symbol || w.name).join(', ')}.</Text>
-          ) : null}
           <Button
             isDisabled={busy || list.length === 0}
             onPress={() =>
               act(async () => {
-                const { alerts, checked } = await runChecks()
+                const { alerts, checked, first } = await runChecks()
+                const what = `Checked ${plural(checked, 'token', 'tokens')}`
                 return checked === 0
                   ? 'Couldn’t reach the data right now; try again in a minute.'
                   : alerts
-                    ? `Checked ${checked} tokens: ${alerts} alerts sent.`
-                    : `Checked ${checked} tokens: nothing new since the last check.`
+                    ? `${what}: ${plural(alerts, 'alert', 'alerts')} sent.`
+                    : first === checked
+                      ? `${what}. This was the first check, so the next one has something to compare with.`
+                      : `${what}: nothing new since the last check.`
               })
             }
             variant="secondary"

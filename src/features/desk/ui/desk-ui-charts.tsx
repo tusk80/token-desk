@@ -17,6 +17,7 @@ const LIGHT = {
   line: '#D4D4D4',
   track: '#E5E5E5',
   grey: ['#525252', '#8A8A8A'],
+  band: '#E3E3E3',
   accent: '#208AEF',
   warn: '#B45309',
   buy: '#047857',
@@ -29,12 +30,31 @@ const DARK = {
   line: '#404040',
   track: '#262626',
   grey: ['#A3A3A3', '#737373'],
+  band: '#333333',
   accent: '#3B9BF5',
   warn: '#FBBF24',
   buy: '#34D399',
   sell: '#FB7185',
 }
 export type ChartColors = typeof LIGHT
+
+// A step between two #RRGGBB colours, so a run of pools gets one shade each instead of two alternating greys.
+export function mix(a: string, b: string, t: number) {
+  const ch = (c: string, i: number) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16)
+  return `#${[0, 1, 2]
+    .map((i) =>
+      Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`
+}
+
+// Truncated, not rounded: a gap under 1% never reads as 1.00%, so the label agrees with the 1% rule.
+export const gapPct = (n: number) => {
+  const d = Math.abs(n) < 10 ? 2 : 1
+  return `${n > 0 ? '+' : ''}${(Math.trunc(n * 10 ** d) / 10 ** d).toFixed(d)}%`
+}
 export const useChartColors = (): ChartColors => (useUniwind().theme === 'dark' ? DARK : LIGHT)
 
 // One wrapper so every chart is read out as a single sentence instead of loose SVG labels.
@@ -137,7 +157,7 @@ export function GapChart({ rows }: { rows: GapRow[] }) {
   return (
     <Svg height={h + 18} width="100%">
       {/* The ±1% band: pools inside it agree with the main pool. */}
-      <Rect fill={k.track} height={h} width={`${x(1) - x(-1)}%`} x={`${x(-1)}%`} y={0} />
+      <Rect fill={k.band} height={h} width={`${x(1) - x(-1)}%`} x={`${x(-1)}%`} y={0} />
       <Line stroke={k.fg} strokeWidth={1} x1="50%" x2="50%" y1={0} y2={h} />
       {rows.map((r, i) => {
         const y = i * GAP_ROW
@@ -146,7 +166,7 @@ export function GapChart({ rows }: { rows: GapRow[] }) {
         return (
           <G key={i}>
             <SvgText fill={k.muted} fontSize={11} x={0} y={y + 12}>
-              {r.label.length > 26 ? `${r.label.slice(0, 25)}…` : r.label}
+              {r.label.length > 44 ? `${r.label.slice(0, 43)}…` : r.label}
             </SvgText>
             {r.main ? (
               <Circle cx="50%" cy={y + 25} fill={k.accent} r={4} />
@@ -162,7 +182,7 @@ export function GapChart({ rows }: { rows: GapRow[] }) {
               x={`${end}%`}
               y={y + 29}
             >
-              {r.main ? 'main pool' : `${r.gap > 0 ? '+' : ''}${r.gap.toFixed(1)}%`}
+              {r.main ? 'main pool' : gapPct(r.gap)}
             </SvgText>
           </G>
         )
@@ -249,7 +269,8 @@ export function CostChart({ points }: { points: DepthPoint[] }) {
               {ok(prev) ? (
                 <Line
                   stroke={color(side)}
-                  strokeWidth={1.5}
+                  // Selling is drawn first and wider, so it still shows when the buying line runs on top of it.
+                  strokeWidth={side === 'sell' ? 3 : 1.5}
                   x1={`${x(sizes[i - 1])}%`}
                   x2={`${x(s)}%`}
                   y1={y(prev.costPct)}

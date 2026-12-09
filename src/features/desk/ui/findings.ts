@@ -1,5 +1,5 @@
-import type { DepthResult, Desk, FlowResult } from '../data-access/desk-api'
-import { pct, short, usd } from './format'
+import type { DepthResult, Desk, FlowResult, Pool } from '../data-access/desk-api'
+import { pct, plural, short, usd } from './format'
 
 export type Segment = 'overview' | 'pools' | 'flow' | 'team'
 // warn: act on it; unknown: we couldn't tell; info: worth knowing; ok: checked and fine.
@@ -11,9 +11,64 @@ export interface Finding {
   go?: Segment // where the detail lives
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const RANK: Record<Tone, number> = { warn: 0, unknown: 1, info: 2, ok: 3 }
 export const byTone = (a: Finding, b: Finding) => RANK[a.tone] - RANK[b.tone]
+
+// CoinGecko lists a token's pools 20 to a page and the server reads the first page, the busiest by volume and
+// money. A full page means there are likely more, so counts and totals say "top 20" instead of passing as all.
+export const POOL_PAGE = 20
+
+// One "money in pools" figure for every screen: the sum of the pools listed, which the reader can check pool by pool.
+export function poolMoney(pools: Pool[] | null) {
+  if (!pools) return null
+  const priced = pools.filter((p) => p.liquidityUsd != null)
+  return {
+    usd: priced.length ? priced.reduce((s, p) => s + p.liquidityUsd!, 0) : null,
+    count: pools.length,
+    capped: pools.length >= POOL_PAGE,
+  }
+}
+
+export const inPools = (m: { count: number; capped: boolean }) =>
+  m.capped ? `in the top ${m.count} pools` : `in ${plural(m.count, 'pool', 'pools')}`
+
+// Token-2022 settings that give someone power over holders or transfers. The server sends only their names,
+// so the app can say the setting exists but not who controls it or how it is set.
+const POWERS: Record<string, [label: string, text: string]> = {
+  confidentialTransferMint: ['Hidden transfers', 'allows transfers with hidden amounts'],
+  defaultAccountState: ['Frozen by default', 'can start new holders frozen'],
+  interestBearingConfig: ['Interest-bearing', 'shows balances that grow with interest'],
+  mintCloseAuthority: ['Mint can close', 'has a mint that can be closed'],
+  nonTransferable: ['Can’t transfer', 'can’t be transferred'],
+  pausableConfig: ['Can pause', 'can pause all transfers'],
+  permanentDelegate: ['Permanent delegate', 'has a permanent delegate that can move or burn anyone’s tokens'],
+  scaledUiAmountConfig: ['Scaled balances', 'shows balances scaled by a multiplier'],
+  transferFeeConfig: ['Transfer fee', 'charges a fee on transfers'],
+  transferHook: ['Transfer hook', 'runs a program on every transfer'],
+}
+// Labels and grouping only: no power over holders.
+const HARMLESS = new Set([
+  'metadataPointer',
+  'tokenMetadata',
+  'groupPointer',
+  'groupMemberPointer',
+  'tokenGroup',
+  'tokenGroupMember',
+])
+
+export function extensionFindings(desk: Desk): Finding[] {
+  return (desk.chain?.extensions ?? [])
+    .filter((e) => !HARMLESS.has(e))
+    .map((e) => {
+      const [label, does] = POWERS[e] ?? [e, `has the Token-2022 setting “${e}”`]
+      return {
+        go: 'team',
+        label,
+        text: `The token ${does}. Couldn’t check who controls it or how it’s set`,
+        tone: 'unknown',
+      }
+    })
+}
 
 // What the desk call alone says: enough for the home cards, without reading trades.
 export function deskFindings(desk: Desk): Finding[] {
@@ -27,18 +82,26 @@ export function deskFindings(desk: Desk): Finding[] {
         text: 'No pool with $5K+ traded in the last hour, so pool prices can’t be compared right now',
         tone: 'unknown',
       })
+    else if (g.compared < 2)
+      // One active pool has nothing to be compared with: that's not a pass.
+      out.push({
+        go: 'pools',
+        label: 'One active pool',
+        text: `Only one pool (${g.reference.name}) has $5K+ and traded in the last hour, so there’s no other price to compare`,
+        tone: 'unknown',
+      })
     else if (g.gaps.length)
       out.push({
         go: 'pools',
         label: `${plural(g.gaps.length, 'pool', 'pools')} off price`,
-        text: `${g.gaps.length} of ${g.compared} active pools are 1% or more off the main pool (${g.reference.name})`,
+        text: `${g.gaps.length} of ${g.compared} active pools ${g.gaps.length === 1 ? 'is' : 'are'} 1% or more off the main pool (${g.reference.name})`,
         tone: 'warn',
       })
     else
       out.push({
         go: 'pools',
         label: 'Pools agree on price',
-        text: `All ${g.compared} active pools agree on the price, within 1% of ${g.reference.name}`,
+        text: `${g.compared === 2 ? 'Both' : `All ${g.compared}`} active pools agree on the price, within 1% of ${g.reference.name}`,
         tone: 'ok',
       })
   }
@@ -61,6 +124,7 @@ export function deskFindings(desk: Desk): Finding[] {
             tone: 'warn',
           }
         : { go: 'team', label: 'No freeze', text: 'Nobody can freeze holders', tone: 'ok' },
+      ...extensionFindings(desk),
     )
   }
   return out

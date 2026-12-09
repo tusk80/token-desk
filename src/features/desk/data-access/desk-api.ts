@@ -38,16 +38,38 @@ export interface Desk {
 export type FlowResult = Flow & { failedPools: string[]; at: string }
 export type DepthResult = { priceUsd?: number; points: DepthPoint[]; note?: string; at?: string }
 
+// Carries the HTTP status, so a 4xx (not an address, unknown token) fails at once instead of being retried.
+class ServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
+const retry = (failures: number, e: Error) => failures < 2 && !(e instanceof ServerError && e.status < 500)
+
 export async function get<T>(path: string): Promise<T> {
   if (!API_URL) throw new Error('EXPO_PUBLIC_API_URL is not set. Copy .env.example to .env.')
-  const res = await fetch(`${API_URL}${path}`)
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}${path}`)
+  } catch {
+    // The raw error names Java classes and our host; the reader only needs to know what to do.
+    throw new Error('Can’t reach the Token Desk server. Check your internet connection, then pull down to try again.')
+  }
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error ?? `Server error ${res.status}`)
+  if (!res.ok) throw new ServerError(body.error ?? `Server error ${res.status}`, res.status)
   return body as T
 }
 
 export function useDesk(mint: string) {
-  return useQuery({ queryKey: ['desk', mint], queryFn: () => get<Desk>(`/api/desk?mint=${mint}`), staleTime: 60_000 })
+  return useQuery({
+    queryKey: ['desk', mint],
+    queryFn: () => get<Desk>(`/api/desk?mint=${mint}`),
+    retry,
+    staleTime: 60_000,
+  })
 }
 
 // The three busiest pools by 24h volume: their latest trades are where the flow is.
@@ -63,6 +85,7 @@ export function useFlow(mint: string, pools: string[]) {
     queryKey: ['flow', mint, pools],
     queryFn: () => get<FlowResult>(`/api/flow?mint=${mint}&pools=${pools.join(',')}`),
     enabled: pools.length > 0,
+    retry,
     staleTime: 60_000,
   })
 }
@@ -71,6 +94,7 @@ export function useDepth(mint: string) {
   return useQuery({
     queryKey: ['depth', mint],
     queryFn: () => get<DepthResult>(`/api/depth?mint=${mint}`),
+    retry,
     staleTime: 60_000,
   })
 }

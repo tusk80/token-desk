@@ -7,6 +7,7 @@ import { createMMKV } from 'react-native-mmkv'
 import { APP_STORAGE_ID } from '@/features/cluster/data-access/create-cluster-props'
 import { get, type Desk } from '@/features/desk/data-access/desk-api'
 import { readWatchlist } from '@/features/desk/data-access/watchlist'
+import { poolMoney } from '@/features/desk/ui/findings'
 import { brief, compare, OFF_PRICE_PCT, type Snapshot } from './compare'
 
 // Checks the starred tokens in the background (Android WorkManager via expo-background-task).
@@ -20,14 +21,19 @@ const snapKey = (mint: string) => `alerts:snap:${mint}`
 const BRIEF_KEY = 'alerts:brief-day'
 
 function snapshotOf(desk: Desk): Snapshot {
+  const money = poolMoney(desk.pools)
+  const g = desk.gaps
   return {
     at: desk.at,
     priceUsd: desk.token.priceUsd,
-    liquidityUsd: desk.token.liquidityUsd,
+    liquidityUsd: money?.usd ?? null,
     pools: (desk.pools ?? []).map((p) => ({ address: p.address, name: p.name })),
-    offPools: (desk.gaps?.gaps ?? [])
-      .filter((g) => Math.abs(g.gapPct) >= OFF_PRICE_PCT)
-      .map((g) => ({ address: g.address, name: g.name, gapPct: g.gapPct })),
+    poolsCapped: money?.capped ?? false,
+    offPools: (g?.gaps ?? [])
+      .filter((x) => Math.abs(x.gapPct) >= OFF_PRICE_PCT)
+      .map((x) => ({ address: x.address, name: x.name, gapPct: x.gapPct })),
+    // Fewer than two active pools means nothing was compared: say so, never "all in line".
+    offCount: g?.reference && g.compared >= 2 ? g.gaps.length : null,
     // No chain read this time: leave the switches unknown rather than "nobody".
     ...(desk.chain ? { mintAuthority: desk.chain.mintAuthority, freezeAuthority: desk.chain.freezeAuthority } : {}),
   }
@@ -44,13 +50,14 @@ const notify = (title: string, body: string, mint: string) =>
   Notifications.scheduleNotificationAsync({ content: { body, data: { mint }, title }, trigger: { channelId: CHANNEL } })
 
 // Also run from the "Check now" button, so the demo doesn't wait on Android's schedule.
-export async function runChecks(now = new Date()): Promise<{ checked: number; alerts: number }> {
+export async function runChecks(now = new Date()): Promise<{ checked: number; alerts: number; first: number }> {
   await ensureChannel()
   // Local date, since the brief is tied to local 8:00 (a UTC date would flip at 3:00 in Istanbul).
   const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
   const sendBrief = now.getHours() >= BRIEF_HOUR && storage.getString(BRIEF_KEY) !== today
   let checked = 0
   let alerts = 0
+  let first = 0 // tokens with no earlier check to compare against
   for (const w of readWatchlist()) {
     // One token failing (rate limit, network) mustn't stop the others; it's simply checked next time.
     const desk = await get<Desk>(`/api/desk?mint=${w.mint}`).catch(() => null)
@@ -59,6 +66,7 @@ export async function runChecks(now = new Date()): Promise<{ checked: number; al
     const next = snapshotOf(desk)
     const saved = storage.getString(snapKey(w.mint))
     const prev: Snapshot | undefined = saved ? JSON.parse(saved) : undefined
+    if (!prev) first++
     const label = desk.token.symbol || w.symbol || w.name
     for (const line of prev ? compare(prev, next) : []) {
       await notify(label, line, w.mint)
@@ -68,7 +76,7 @@ export async function runChecks(now = new Date()): Promise<{ checked: number; al
     storage.set(snapKey(w.mint), JSON.stringify(next))
   }
   if (sendBrief && checked > 0) storage.set(BRIEF_KEY, today)
-  return { checked, alerts }
+  return { checked, alerts, first }
 }
 
 TaskManager.defineTask(ALERTS_TASK, async () => {

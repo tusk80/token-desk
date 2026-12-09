@@ -1,8 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import type { UseQueryResult } from '@tanstack/react-query'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { Button } from 'heroui-native/button'
 import { Tabs } from 'heroui-native/tabs'
-import { useState, type ReactElement } from 'react'
-import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { BackHandler, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import {
   busiestPools,
@@ -32,7 +34,10 @@ import {
   byTone,
   depthFindings,
   deskFindings,
+  extensionFindings,
   flowFindings,
+  inPools,
+  poolMoney,
   type Finding,
   type Segment,
 } from '@/features/desk/ui/findings'
@@ -41,6 +46,8 @@ import {
   costLabel,
   CostChart,
   GapChart,
+  gapPct,
+  mix,
   Ring,
   ShareBar,
   SplitBar,
@@ -48,7 +55,7 @@ import {
   Swatch,
   useChartColors,
 } from '@/features/desk/ui/desk-ui-charts'
-import { ago, pct, price, short, span, usd } from '@/features/desk/ui/format'
+import { ago, count, pct, plural, price, short, span, usd } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
 const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}`)
@@ -65,6 +72,7 @@ type Flow = UseQueryResult<FlowResult, Error>
 type Depth = UseQueryResult<DepthResult, Error>
 
 export function DeskFeatureToken({ mint }: { mint: string }) {
+  const { isDark, tintColor } = useTheme()
   const desk = useDesk(mint)
   const pools = busiestPools(desk.data?.pools)
   const flow = useFlow(mint, pools)
@@ -72,28 +80,28 @@ export function DeskFeatureToken({ mint }: { mint: string }) {
   const refreshing = desk.isRefetching || flow.isRefetching || depth.isRefetching
   const refresh = (
     <RefreshControl
+      colors={[tintColor]}
       onRefresh={() => void Promise.all([desk.refetch(), flow.refetch(), depth.refetch()])}
+      progressBackgroundColor={isDark ? '#262626' : '#FFFFFF'}
       refreshing={refreshing}
     />
   )
 
   if (!desk.data)
     return (
-      <ScrollView
-        className="flex-1 bg-white dark:bg-black"
-        contentContainerClassName="gap-4 p-4"
-        refreshControl={refresh}
-      >
-        {desk.isError ? (
-          <Problem text={desk.error.message} />
-        ) : (
-          <>
-            <Loading />
-            <Loading />
-            <Loading />
-          </>
-        )}
-      </ScrollView>
+      <View className="flex-1 bg-white dark:bg-black">
+        <ScrollView contentContainerClassName="gap-4 p-4" refreshControl={refresh}>
+          {desk.isError ? (
+            <CantOpen message={desk.error.message} mint={mint} />
+          ) : (
+            <>
+              <Loading />
+              <Loading />
+              <Loading />
+            </>
+          )}
+        </ScrollView>
+      </View>
     )
 
   return (
@@ -126,6 +134,17 @@ function Loaded({
 }) {
   const team = useTeam(desk)
   const [segment, setSegment] = useState<Segment>('overview')
+  // Views are tabs inside one screen: BACK steps out of a view to Overview before it leaves the desk.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (segment === 'overview') return false
+        setSegment('overview')
+        return true
+      })
+      return () => sub.remove()
+    }, [segment]),
+  )
   return (
     <View className="flex-1 bg-white dark:bg-black">
       <Header desk={desk} />
@@ -153,7 +172,7 @@ function Loaded({
         key={segment}
         refreshControl={refresh}
       >
-        {error ? <Problem text={error} /> : null}
+        {error ? <Problem text={`Couldn’t refresh. ${error}`} /> : null}
         {segment === 'overview' ? (
           <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
         ) : segment === 'pools' ? (
@@ -170,7 +189,7 @@ function Loaded({
         )}
         <View className="items-center">
           <CoinGeckoLink />
-          <Text className={`text-xs ${SUB}`}>Updated {ago(desk.at)} · pull down to refresh</Text>
+          <Updated at={desk.at} />
         </View>
       </ScrollView>
       <TeamActionBar desk={desk} team={team} />
@@ -191,7 +210,8 @@ function Header({ desk }: { desk: Desk }) {
           {token.symbol || token.name}
         </Text>
         <Text className={`text-sm ${SUB}`} numberOfLines={1}>
-          {token.name}
+          {/* When the symbol is the name (Bonk / Bonk), the address says more. */}
+          {token.symbol && token.symbol.toLowerCase() === token.name.toLowerCase() ? short(token.mint) : token.name}
         </Text>
       </View>
       <Text accessibilityLabel={`Price ${price(token.priceUsd)}`} className={`text-xl font-semibold ${INK}`}>
@@ -228,6 +248,15 @@ function Overview({
 }) {
   const items: Finding[] = [
     ...deskFindings(desk),
+    ...(flow.data && flow.isError
+      ? [
+          {
+            go: 'flow',
+            text: `Couldn’t refresh the latest trades, so what they show is from ${ago(flow.data.at)}`,
+            tone: 'unknown',
+          } as const,
+        ]
+      : []),
     ...(flow.data
       ? flowFindings(flow.data)
       : flow.isError
@@ -281,10 +310,21 @@ function Pools({ desk }: { desk: Desk }) {
 
 const MAX_POOLS = 8
 
+// Pool names repeat (three "Bonk / SOL" on Orca): add the dex, and the start of the address when even that repeats.
+function poolLabels(pools: Desk['pools']) {
+  const base = (p: NonNullable<Desk['pools']>[number]) => `${p.name} · ${p.dex}`
+  const seen = new Map<string, number>()
+  for (const p of pools ?? []) seen.set(base(p), (seen.get(base(p)) ?? 0) + 1)
+  return (p: NonNullable<Desk['pools']>[number]) =>
+    seen.get(base(p))! > 1 ? `${base(p)} · ${p.address.slice(0, 4)}` : base(p)
+}
+
 function PoolMoney({ desk }: { desk: Desk }) {
   const k = useChartColors()
   const pools = desk.pools
-  if (!pools)
+  const money = poolMoney(pools)
+  const label = poolLabels(pools)
+  if (!pools || !money)
     return (
       <Panel title="Money in pools">
         <Muted>Couldn’t load the pools.</Muted>
@@ -293,10 +333,12 @@ function PoolMoney({ desk }: { desk: Desk }) {
   const sorted = [...pools].sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))
   const shown = sorted.slice(0, MAX_POOLS)
   const restUsd = sorted.slice(MAX_POOLS).reduce((s, p) => s + (p.liquidityUsd ?? 0), 0)
-  const total = shown.reduce((s, p) => s + (p.liquidityUsd ?? 0), 0) + restUsd
+  const total = money.usd ?? 0
   // The main pool is the one the price gaps are measured against; without one, the deepest.
   const main = sorted.find((p) => p.address === desk.gaps?.reference?.address) ?? sorted[0]
-  const color = (address: string, i: number) => (address === main?.address ? k.accent : k.grey[i % 2])
+  // One shade per pool, dark to light by size, so each row matches its slice; smaller pools get the faintest.
+  const color = (address: string, i: number) =>
+    address === main?.address ? k.accent : mix(k.grey[0], k.line, shown.length > 1 ? i / shown.length : 0)
   const share = (v: number | null) => (v == null || !total ? '–' : pct((v / total) * 100, 0))
   const slices = [
     ...shown.map((p, i) => ({ color: color(p.address, i), value: p.liquidityUsd ?? 0 })),
@@ -307,7 +349,7 @@ function PoolMoney({ desk }: { desk: Desk }) {
     <Panel title="Money in pools">
       <View className="flex-row items-center gap-5">
         <Chart
-          label={`${usd(total)} across ${pools.length} pools. ${shown
+          label={`${usd(total)} ${inPools(money)}. ${shown
             .map((p) => `${p.name} on ${p.dex}: ${share(p.liquidityUsd)}`)
             .join(', ')}${restUsd ? `, smaller pools: ${share(restUsd)}` : ''}.`}
         >
@@ -316,7 +358,7 @@ function PoolMoney({ desk }: { desk: Desk }) {
             <Text className={`text-lg font-semibold ${INK}`}>
               {pools.some((p) => p.liquidityUsd != null) ? usd(total) : '–'}
             </Text>
-            <Text className={`text-xs ${SUB}`}>in {pools.length} pools</Text>
+            <Text className={`text-center text-xs ${SUB}`}>{inPools(money)}</Text>
           </Ring>
         </Chart>
         {main ? (
@@ -328,7 +370,7 @@ function PoolMoney({ desk }: { desk: Desk }) {
             <Text className={`font-semibold ${INK}`}>{main.name}</Text>
             <Text className={`text-xs ${SUB}`}>{main.dex}</Text>
             <Text className={`text-2xl font-light ${INK}`}>{share(main.liquidityUsd)}</Text>
-            <Text className={`text-xs ${SUB}`}>of the money in pools</Text>
+            <Text className={`text-xs ${SUB}`}>of the money {money.capped ? 'in these pools' : 'in pools'}</Text>
           </View>
         ) : null}
       </View>
@@ -344,10 +386,10 @@ function PoolMoney({ desk }: { desk: Desk }) {
             <Swatch color={color(p.address, i)} />
             <View className="flex-1">
               <Text className={`text-sm ${INK}`} numberOfLines={1}>
-                {p.name} <Text className={`text-xs ${SUB}`}>{p.dex}</Text>
+                {p.name} <Text className={`text-xs ${SUB}`}>{label(p).slice(p.name.length + 3)}</Text>
               </Text>
               <Text className={`text-xs ${SUB}`}>
-                {usd(p.volume24hUsd)} traded 24h · {p.buys1h + p.sells1h} trades last hour
+                {usd(p.volume24hUsd)} traded 24h · {plural(p.buys1h + p.sells1h, 'trade', 'trades')} last hour
               </Text>
             </View>
             <View className="items-end">
@@ -359,7 +401,9 @@ function PoolMoney({ desk }: { desk: Desk }) {
         {sorted.length > shown.length ? (
           <View className="min-h-11 flex-row items-center gap-3 py-1.5">
             <Swatch color={k.line} />
-            <Text className={`flex-1 text-sm ${SUB}`}>+{sorted.length - shown.length} smaller pools</Text>
+            <Text className={`flex-1 text-sm ${SUB}`}>
+              +{plural(sorted.length - shown.length, 'smaller pool', 'smaller pools')}
+            </Text>
             <View className="items-end">
               <Text className={`text-sm ${INK}`}>{usd(restUsd)}</Text>
               <Text className={`text-xs ${SUB}`}>{share(restUsd)}</Text>
@@ -367,7 +411,12 @@ function PoolMoney({ desk }: { desk: Desk }) {
           </View>
         ) : null}
       </View>
-      <Muted>Money in each pool, from CoinGecko. Tap a pool to open it on GeckoTerminal.</Muted>
+      <Muted>
+        Money in each pool, from CoinGecko. Tap a pool to open it on GeckoTerminal.
+        {money.capped
+          ? ` CoinGecko lists pools ${money.count} at a time, busiest first; these are the first ${money.count}, so the token may have more.`
+          : ''}
+      </Muted>
     </Panel>
   )
 }
@@ -376,6 +425,7 @@ const MAX_GAP_ROWS = 8
 
 function Gaps({ desk }: { desk: Desk }) {
   const { gaps: g, pools } = desk
+  const label = poolLabels(pools)
   if (!pools) return null
   const ref = g?.reference
   if (!g || !ref)
@@ -390,25 +440,32 @@ function Gaps({ desk }: { desk: Desk }) {
   const rows = live
     .map((p) => ({
       gap: p.address === ref.address ? 0 : (p.priceUsd! / ref.priceUsd - 1) * 100,
-      label: `${p.name} · ${p.dex}`,
+      label: label(p),
       main: p.address === ref.address,
       off: off.has(p.address),
     }))
     .sort((a, b) => Number(b.main) - Number(a.main) || Math.abs(b.gap) - Math.abs(a.gap))
   const shown = rows.slice(0, MAX_GAP_ROWS)
-  const sign = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}%`
+  if (g.compared < 2)
+    return (
+      <Panel title="Do the pools agree on price">
+        <Muted>
+          {`Couldn’t check: only one pool (${ref.name}) has $5K+ and traded in the last hour, so there’s no other price to compare it with.`}
+        </Muted>
+      </Panel>
+    )
 
   return (
     <Panel title="Do the pools agree on price">
       <Text className={`text-sm leading-5 ${INK}`}>
         {g.gaps.length === 0
-          ? `All ${g.compared} active pools agree on the price (within 1% of ${ref.name}).`
-          : `${g.gaps.length} of ${g.compared} active pools are off the main pool (${ref.name}) by 1% or more. Bots arbitrage that gap, at your pools’ expense.`}
+          ? `${g.compared === 2 ? 'Both' : `All ${g.compared}`} active pools agree on the price (within 1% of ${ref.name}).`
+          : `${g.gaps.length} of ${g.compared} active pools ${g.gaps.length === 1 ? 'is' : 'are'} off the main pool (${ref.name}) by 1% or more. Bots arbitrage that gap, at your pools’ expense.`}
       </Text>
       <Chart
         label={`Price gap of each active pool against the main pool, ${ref.name}: ${shown
           .filter((r) => !r.main)
-          .map((r) => `${r.label} ${sign(r.gap)}`)
+          .map((r) => `${r.label} ${gapPct(r.gap)}`)
           .join(', ')}.`}
       >
         <GapChart rows={shown} />
@@ -424,12 +481,16 @@ function FlowSegment({ depth, flow, hasPools }: { depth: Depth; flow: Flow; hasP
   return (
     <>
       <Panel title="Who is buying and selling">
-        {flow.isPending && hasPools ? (
+        {/* Kept data stays on screen after a failed refresh, labelled with its age, in both panels alike. */}
+        {flow.data && flow.isError ? (
+          <Problem text={`Couldn’t refresh the trades, so these are from ${ago(flow.data.at)}.`} />
+        ) : null}
+        {flow.data ? (
+          <FlowView flow={flow.data} />
+        ) : flow.isPending && hasPools ? (
           <Loading />
         ) : flow.isError ? (
           <Problem text={flow.error.message} />
-        ) : flow.data ? (
-          <FlowView flow={flow.data} />
         ) : (
           <Muted>No pools to read trades from.</Muted>
         )}
@@ -473,7 +534,7 @@ function FlowView({ flow }: { flow: FlowResult }) {
       </Text>
       {total > 0 ? (
         <Chart
-          label={`${flow.buyers} wallets bought ${usd(flow.boughtUsd)}, ${flow.sellers} wallets sold ${usd(flow.soldUsd)}.`}
+          label={`${plural(flow.buyers, 'wallet', 'wallets')} bought ${usd(flow.boughtUsd)}, ${plural(flow.sellers, 'wallet', 'wallets')} sold ${usd(flow.soldUsd)}.`}
         >
           <View className="gap-1.5">
             <View className="flex-row justify-between">
@@ -481,13 +542,13 @@ function FlowView({ flow }: { flow: FlowResult }) {
                 <Text className={`text-base font-semibold ${INK}`}>{usd(flow.boughtUsd)}</Text>
                 <View className="flex-row items-center gap-1.5">
                   <Swatch color={k.buy} round />
-                  <Text className={`text-xs ${SUB}`}>bought by {flow.buyers} wallets</Text>
+                  <Text className={`text-xs ${SUB}`}>bought by {plural(flow.buyers, 'wallet', 'wallets')}</Text>
                 </View>
               </View>
               <View className="items-end">
                 <Text className={`text-base font-semibold ${INK}`}>{usd(flow.soldUsd)}</Text>
                 <View className="flex-row items-center gap-1.5">
-                  <Text className={`text-xs ${SUB}`}>sold by {flow.sellers} wallets</Text>
+                  <Text className={`text-xs ${SUB}`}>sold by {plural(flow.sellers, 'wallet', 'wallets')}</Text>
                   <Swatch color={k.sell} round />
                 </View>
               </View>
@@ -499,16 +560,15 @@ function FlowView({ flow }: { flow: FlowResult }) {
         <Muted>No trades in these windows.</Muted>
       )}
       <Muted>
-        From the latest trades of the {flow.windows.length} busiest pools:{' '}
-        {flow.windows.map((w) => `${w.trades} trades over ${span(w.from, w.to)}`).join(', ')}.
-        {flow.failedPools.length ? ` ${flow.failedPools.length} pool(s) didn’t answer.` : ''}
+        {tradeWindows(flow)}
+        {flow.failedPools.length ? ` ${plural(flow.failedPools.length, 'pool', 'pools')} didn’t answer.` : ''}
       </Muted>
       {flow.topSellers.length ? <SubTitle text="Biggest sellers" /> : null}
       {flow.topSellers.map((w) => (
         <WalletRow
           color={k.sell}
           key={w.wallet}
-          note={`${w.sells} sells${w.sliced ? ', in slices' : ''}${w.boughtUsd ? `, bought ${usd(w.boughtUsd)} back` : ''}`}
+          note={`${plural(w.sells, 'sell', 'sells')}${w.sliced ? ', in slices' : ''}${w.boughtUsd ? `, bought ${usd(w.boughtUsd)} back` : ''}`}
           share={sold(w) / max}
           value={`-${usd(sold(w))}`}
           wallet={w.wallet}
@@ -519,7 +579,7 @@ function FlowView({ flow }: { flow: FlowResult }) {
         <WalletRow
           color={k.buy}
           key={w.wallet}
-          note={`${w.buys} buys`}
+          note={plural(w.buys, 'buy', 'buys')}
           share={bought(w) / max}
           value={`+${usd(bought(w))}`}
           wallet={w.wallet}
@@ -532,6 +592,8 @@ function FlowView({ flow }: { flow: FlowResult }) {
 function Wash({ flow }: { flow: FlowResult }) {
   const k = useChartColors()
   const w = flow.washEvidence
+  // Arbitrage is buying in one pool and selling in another: with one pool's trades it can't be seen at all.
+  const onePool = flow.windows.length < 2
   const share = w.totalUsd ? (w.roundTripUsd / w.totalUsd) * 100 : 0
   const washers = new Set(w.roundTrippers.map((r) => r.wallet)).size
   // Round trips and arbitrage come from different wallets, so the three parts add up to the total.
@@ -540,16 +602,19 @@ function Wash({ flow }: { flow: FlowResult }) {
       color: k.warn,
       label: 'Round trips',
       note: w.roundTrippers.length
-        ? `${washers} wallets bought and sold back to flat in the same pool`
+        ? `${plural(washers, 'wallet', 'wallets')} bought and sold back to flat in the same pool`
         : 'No wallet bought and sold back to flat in one pool',
       value: w.roundTripUsd,
     },
     {
       color: k.accent,
       label: 'Arbitrage',
-      note: w.arbitrage.wallets
-        ? `${w.arbitrage.wallets} wallets bought in one pool and sold in another: arbitrage bots keeping your pools level. Real trades, not fake volume.`
-        : 'No wallet bought in one pool and sold in another',
+      note: onePool
+        ? 'Couldn’t check: needs trades from two pools or more, and these come from one'
+        : w.arbitrage.wallets
+          ? `${plural(w.arbitrage.wallets, 'wallet', 'wallets')} bought in one pool and sold in another: arbitrage bots keeping your pools level. Real trades, not fake volume.`
+          : 'No wallet bought in one pool and sold in another',
+      unknown: onePool,
       value: w.arbitrage.usd,
     },
     {
@@ -580,9 +645,13 @@ function Wash({ flow }: { flow: FlowResult }) {
           <View className="flex-1">
             <View className="flex-row justify-between">
               <Text className={`text-sm font-semibold ${INK}`}>{p.label}</Text>
-              <Text className={`text-sm ${INK}`}>
-                {usd(p.value)} <Text className={`${SUB}`}>· {of(p.value)}</Text>
-              </Text>
+              {'unknown' in p && p.unknown ? (
+                <Text className={`text-sm ${SUB}`}>–</Text>
+              ) : (
+                <Text className={`text-sm ${INK}`}>
+                  {usd(p.value)} <Text className={`${SUB}`}>· {of(p.value)}</Text>
+                </Text>
+              )}
             </View>
             <Text className={`text-xs leading-4 ${SUB}`}>{p.note}</Text>
           </View>
@@ -602,14 +671,14 @@ function Wash({ flow }: { flow: FlowResult }) {
         good={w.sameBlockWallets.length === 0}
         text={
           w.sameBlockWallets.length
-            ? `${w.sameBlockWallets.length} wallets bought and sold in the same pool in the same block: bots`
+            ? `${plural(w.sameBlockWallets.length, 'wallet', 'wallets')} bought and sold in the same pool in the same block: bots`
             : 'No wallet traded both ways in one pool in one block'
         }
       />
       {w.anomalous.trades ? (
         <Line
           good={false}
-          text={`CoinGecko marks ${w.anomalous.trades} trades (${usd(w.anomalous.usd)}) as anomalous`}
+          text={`CoinGecko marks ${plural(w.anomalous.trades, 'trade', 'trades')} (${usd(w.anomalous.usd)}) as anomalous`}
         />
       ) : null}
       <Muted>
@@ -666,12 +735,10 @@ function Switches({ desk }: { desk: Desk }) {
               c.freezeAuthority ? `Wallet ${short(c.freezeAuthority)} can freeze holders` : 'Nobody can freeze holders'
             }
           />
-          <Muted>
-            {c.program === 'token-2022'
-              ? `Token-2022${c.extensions.length ? `: ${c.extensions.join(', ')}` : ''}`
-              : 'Classic SPL token'}{' '}
-            · source: Solana chain
-          </Muted>
+          {extensionFindings(desk).map((f) => (
+            <FindingRow finding={f} key={f.text} />
+          ))}
+          <Muted>{c.program === 'token-2022' ? 'Token-2022' : 'Classic SPL token'} · source: Solana chain</Muted>
         </>
       )}
     </Panel>
@@ -701,7 +768,7 @@ function WalletRow({
     >
       <View className="flex-row items-baseline gap-2">
         <Text className={`font-mono text-sm ${INK}`}>{short(wallet)}</Text>
-        <Text className={`flex-1 text-xs ${SUB}`} numberOfLines={1}>
+        <Text className={`flex-1 text-xs ${SUB}`} numberOfLines={2}>
           {note}
         </Text>
         <Text className={`text-sm font-semibold ${INK}`}>{value}</Text>
@@ -714,6 +781,7 @@ function WalletRow({
 function KeyStats({ desk }: { desk: Desk }) {
   const k = useChartColors()
   const { token } = desk
+  const money = poolMoney(desk.pools)
   const top10 = token.holders?.top10Pct ?? null
   return (
     <View className={`flex-row items-center gap-5 p-4 ${SURFACE}`}>
@@ -743,10 +811,10 @@ function KeyStats({ desk }: { desk: Desk }) {
       </Chart>
       <View className="flex-1 gap-2">
         <StatRow label="Market cap" value={usd(token.marketCapUsd)} />
-        <StatRow label="Money in pools" value={usd(token.liquidityUsd)} />
+        <StatRow label={money?.capped ? 'In top 20 pools' : 'Money in pools'} value={usd(money?.usd)} />
         <StatRow label="Traded 24h" value={usd(token.volume24hUsd)} />
-        <StatRow label="Holders" value={token.holders?.count?.toLocaleString('en-US') ?? '–'} />
-        <StatRow label="Pools" value={desk.pools ? String(desk.pools.length) : '–'} />
+        <StatRow label="Holders" value={token.holders?.count != null ? count(token.holders.count) : '–'} />
+        <StatRow label="Pools" value={money ? `${money.count}${money.capped ? '+' : ''}` : '–'} />
       </View>
     </View>
   )
@@ -771,3 +839,45 @@ function Legend({ color, text }: { color: string; text: string }) {
 }
 
 const SubTitle = ({ text }: { text: string }) => <Text className={`pt-1 text-sm font-semibold ${INK}`}>{text}</Text>
+
+// Which trades the flow comes from, said once: "the latest 300 trades in each of the 3 busiest pools, 20 min to 5 h".
+function tradeWindows(flow: FlowResult) {
+  const n = flow.windows.length
+  if (!n) return 'No trades came back from the pools.'
+  const trades = [...new Set(flow.windows.map((w) => w.trades))]
+  const spans = flow.windows.map((w) => Date.parse(w.to) - Date.parse(w.from))
+  const at = (ms: number) => span(new Date(0).toISOString(), new Date(ms).toISOString())
+  const range =
+    Math.min(...spans) === Math.max(...spans) ? at(spans[0]) : `${at(Math.min(...spans))} to ${at(Math.max(...spans))}`
+  const what = trades.length === 1 ? `the latest ${plural(trades[0], 'trade', 'trades')}` : 'the latest trades'
+  return n === 1
+    ? `From ${what} in the busiest pool, covering ${range}.`
+    : `From ${what} in each of the ${n} busiest pools, covering ${range}.`
+}
+
+// "Updated 3 min ago" that keeps counting while the screen is open.
+function Updated({ at }: { at: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  return <Text className={`text-xs ${SUB}`}>Updated {ago(at, now)} · pull down to refresh</Text>
+}
+
+// A desk that can't open: say why in plain words, show what was tried, and offer the way back.
+function CantOpen({ message, mint }: { message: string; mint: string }) {
+  const router = useRouter()
+  const { mutedColor } = useTheme()
+  return (
+    <View className={`items-center gap-3 p-6 ${SURFACE}`}>
+      <Ionicons color={mutedColor} name="search-outline" size={28} />
+      <Text className={`text-center text-base font-semibold ${INK}`}>Couldn’t open this token</Text>
+      <Text className={`text-center text-sm leading-5 ${SUB}`}>{message.replace(/'/g, '’')}</Text>
+      <Text className={`font-mono text-xs ${SUB}`}>{mint.length > 12 ? short(mint) : mint}</Text>
+      <Button onPress={() => (router.canGoBack() ? router.back() : router.replace('/desk'))} variant="secondary">
+        <Button.Label>Try another token</Button.Label>
+      </Button>
+    </View>
+  )
+}

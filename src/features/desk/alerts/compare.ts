@@ -1,12 +1,17 @@
-// What changed on a token since the last check, in words a team acts on. Pure: no app imports.
+// What changed on a token since the last check, in words a team acts on. Pure: no app state, only formatting helpers.
 // Thresholds are deliberately loud-only: a phone that buzzes for every 2% move gets muted.
+
+import { plural, price, usd } from '../ui/format'
 
 export interface Snapshot {
   at: string
   priceUsd: number | null
   liquidityUsd: number | null
   pools: { address: string; name: string }[]
-  offPools: { address: string; name: string; gapPct: number }[] // active pools 3%+ off the main one
+  offPools: { address: string; name: string; gapPct: number }[] // active pools 3%+ off the main one: alerts
+  // For the brief, the desk's own 1% rule. null = prices couldn't be compared; undefined = saved by an older version.
+  offCount?: number | null
+  poolsCapped?: boolean // the pool list is CoinGecko's first page: "top 20", not all
   // undefined = the chain couldn't be read this time: never compared, never reported as a change
   mintAuthority?: string | null
   freezeAuthority?: string | null
@@ -16,8 +21,6 @@ export const PRICE_MOVE_PCT = 15
 export const LIQUIDITY_DROP_PCT = 20
 export const OFF_PRICE_PCT = 3
 
-const usd = (n: number) =>
-  n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(0)}`
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
 const change = (a: number, b: number) => (b / a - 1) * 100
 
@@ -66,17 +69,16 @@ export function compare(prev: Snapshot, next: Snapshot): string[] {
 }
 
 // The once-a-day summary: the reason to open the app every morning.
+// Same numbers and the same 1% rule as the desk, so the notification never contradicts the app.
 export function brief(prev: Snapshot | undefined, next: Snapshot): string {
   const parts: string[] = []
   if (next.priceUsd != null) {
     const d = prev?.priceUsd ? change(prev.priceUsd, next.priceUsd) : null
-    parts.push(
-      `price ${next.priceUsd >= 1 ? `$${next.priceUsd.toFixed(2)}` : `$${next.priceUsd.toPrecision(3)}`}${d == null ? '' : ` (${d >= 0 ? '+' : ''}${d.toFixed(1)}%)`}`,
-    )
+    parts.push(`price ${price(next.priceUsd)}${d == null ? '' : ` (${d >= 0 ? '+' : ''}${d.toFixed(1)}%)`}`)
   }
-  if (next.liquidityUsd != null) parts.push(`${usd(next.liquidityUsd)} in pools`)
-  parts.push(
-    `${next.pools.length} pools${next.offPools.length ? `, ${next.offPools.length} off price` : ', all in line'}`,
-  )
+  const pools = next.poolsCapped ? `the top ${next.pools.length} pools` : plural(next.pools.length, 'pool', 'pools')
+  parts.push(next.liquidityUsd != null ? `${usd(next.liquidityUsd)} in ${pools}` : pools)
+  const off = next.offCount
+  parts.push(off == null ? 'prices not compared' : off ? `${off} off price` : 'all within 1% of the main pool')
   return parts.join(' · ')
 }
