@@ -1,13 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import { Button } from 'heroui-native/button'
-import { Card } from 'heroui-native/card'
 import { Input } from 'heroui-native/input'
+import { Skeleton } from 'heroui-native/skeleton'
 import { useState } from 'react'
-import { Image, Linking, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 
 import { DeskAlertsCard } from '@/features/desk/alerts/desk-alerts-card'
+import { useDesk } from '@/features/desk/data-access/desk-api'
 import { useWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
+import { CoinGeckoLink, INK, Label, Signal, SUB, SURFACE, TokenLogo } from '@/features/desk/ui/desk-ui'
+import { byTone, deskFindings, tradeMix, type Finding } from '@/features/desk/ui/findings'
+import { price, usd } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 
@@ -26,89 +30,155 @@ const EXAMPLES: Watched[] = [
 export function DeskFeatureHome() {
   const router = useRouter()
   const { list } = useWatchlist()
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const { isDark } = useTheme()
   const open = (mint: string) => router.push({ pathname: '/desk/[mint]', params: { mint } })
 
   return (
     <ShellUiPage>
       <View className="gap-2">
-        <Text className="text-3xl font-semibold text-neutral-900 dark:text-white">
-          Your token’s market, every morning
+        <Text className={`text-3xl font-semibold ${INK}`}>
+          {list.length ? 'Your tokens' : 'Your token’s market, every morning'}
         </Text>
-        <Text className="text-base leading-6 text-neutral-600 dark:text-neutral-300">
-          Every pool, who is buying and selling, what a big sale would cost, and how much of the volume is real. For the
-          team behind a Solana token.
-        </Text>
+        {/* Said up front: the first question a team asks is whether this app touches their keys. */}
+        <View className="flex-row items-start gap-2">
+          <Ionicons color={isDark ? '#34D399' : '#059669'} name="lock-closed" size={14} style={{ marginTop: 2 }} />
+          <Text className={`flex-1 text-sm leading-5 ${SUB}`}>
+            No sign-up, no keys. Your wallet’s keys never leave Phantom, every action is approved by you there, and our
+            server only reads public market data.
+          </Text>
+        </View>
       </View>
 
-      {/* Said up front: the first question a team asks is whether this app touches their keys. */}
-      <View className="flex-row items-start gap-2 rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950">
-        <Ionicons color="#10B981" name="lock-closed" size={18} />
-        <Text className="flex-1 text-sm leading-5 text-emerald-900 dark:text-emerald-100">
-          No sign-up, no keys. Your wallet’s keys never leave Phantom, every action is approved by you there, and our
-          server only reads public market data.
-        </Text>
-      </View>
+      {list.length ? (
+        <View className="gap-2">
+          {list.map((w) => (
+            <TokenCard key={w.mint} onOpen={open} token={w} />
+          ))}
+        </View>
+      ) : (
+        <View className={`flex-row items-center gap-3 p-4 ${SURFACE}`}>
+          <Ionicons color={isDark ? '#A3A3A3' : '#525252'} name="star-outline" size={22} />
+          <Text className={`flex-1 text-sm leading-5 ${SUB}`}>
+            Star a token on its desk and it lands here, with its price and what needs a look.
+          </Text>
+        </View>
+      )}
 
-      <Card className="w-full gap-3 p-4">
-        <Card.Body className="gap-3">
-          <Input
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={(t) => (setText(t), setError(null))}
-            placeholder="Token address or a pump.fun / Jupiter link"
-            value={text}
-          />
-          {error ? <Text className="text-sm text-red-500">{error}</Text> : null}
-          <Button
-            isDisabled={!text.trim()}
-            onPress={() => {
-              const mint = extractMint(text)
-              if (!mint) return setError('That doesn’t contain a Solana token address.')
-              open(mint)
-            }}
-          >
-            <Button.Label>Open desk</Button.Label>
-          </Button>
-        </Card.Body>
-      </Card>
-
-      {list.length > 0 ? <TokenList title="Your tokens" items={list} onOpen={open} /> : null}
       <DeskAlertsCard />
-      <TokenList title="Try one: see it as its team would" items={EXAMPLES} onOpen={open} />
 
-      <Pressable onPress={() => Linking.openURL('https://www.coingecko.com/en/api')}>
-        <Text className="pb-6 text-center text-sm text-neutral-500 underline">Data by CoinGecko API</Text>
-      </Pressable>
+      <OpenToken onOpen={open} />
+
+      <View className="gap-2">
+        <Label>Try one: see it as its team would</Label>
+        <View className="flex-row flex-wrap gap-2">
+          {EXAMPLES.map((w) => (
+            <Pressable
+              accessibilityLabel={`Open the ${w.name} desk`}
+              accessibilityRole="button"
+              className="min-h-11 flex-row items-center gap-2 rounded-full bg-neutral-100 px-4 active:opacity-60 dark:bg-neutral-900"
+              key={w.mint}
+              onPress={() => open(w.mint)}
+            >
+              <Text className={`font-semibold ${INK}`}>{w.symbol}</Text>
+              <Text className={`text-sm ${SUB}`}>{w.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      <View className="pb-4">
+        <CoinGeckoLink />
+      </View>
     </ShellUiPage>
   )
 }
 
-function TokenList({ items, onOpen, title }: { items: Watched[]; onOpen: (mint: string) => void; title: string }) {
+// A starred token at a glance: price, money in pools, and up to three signals, most urgent first.
+function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: Watched }) {
+  const desk = useDesk(token.mint)
+  const d = desk.data
   const { mutedColor } = useTheme()
+  const signals: Finding[] = d
+    ? [...deskFindings(d), tradeMix(d)]
+        .filter((f): f is Finding => !!f?.label)
+        .sort(byTone)
+        .slice(0, 3)
+    : []
+  const name = token.symbol || token.name
+  return (
+    <Pressable
+      accessibilityHint="Opens its desk"
+      accessibilityLabel={
+        d ? `${name}, ${price(d.token.priceUsd)}. ${signals.map((s) => s.label).join(', ')}` : `${name}, loading`
+      }
+      accessibilityRole="button"
+      className={`gap-3 p-4 active:opacity-70 ${SURFACE}`}
+      onPress={() => onOpen(token.mint)}
+    >
+      <View className="flex-row items-center gap-3">
+        <TokenLogo size={36} uri={d?.token.image ?? token.image} />
+        <View className="flex-1">
+          <Text className={`text-base font-semibold ${INK}`} numberOfLines={1}>
+            {name}
+          </Text>
+          <Text className={`text-xs ${SUB}`} numberOfLines={1}>
+            {token.name}
+          </Text>
+        </View>
+        <View className="items-end">
+          <Text className={`text-base font-semibold ${INK}`}>{d ? price(d.token.priceUsd) : '–'}</Text>
+          <Text className={`text-xs ${SUB}`}>{d ? `${usd(d.token.liquidityUsd)} in pools` : ' '}</Text>
+        </View>
+        <Ionicons color={mutedColor} name="chevron-forward" size={18} />
+      </View>
+      {desk.isPending ? (
+        <Skeleton className="h-6 w-2/3 rounded-full" />
+      ) : !d ? (
+        <Text className="text-sm text-red-600 dark:text-red-400">Couldn’t load: {desk.error?.message}</Text>
+      ) : signals.length ? (
+        <View className="flex-row flex-wrap gap-1.5">
+          {signals.map((s) => (
+            <Signal finding={s} key={s.label} />
+          ))}
+        </View>
+      ) : null}
+    </Pressable>
+  )
+}
+
+function OpenToken({ onOpen }: { onOpen: (mint: string) => void }) {
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const go = () => {
+    const mint = extractMint(text)
+    if (!mint) return setError('That doesn’t contain a Solana token address.')
+    onOpen(mint)
+  }
   return (
     <View className="gap-2">
-      <Text className="text-lg font-semibold text-neutral-900 dark:text-white">{title}</Text>
-      {items.map((w) => (
-        <Pressable
-          accessibilityRole="button"
-          className="flex-row items-center gap-3 rounded-xl border border-neutral-200 p-3 dark:border-neutral-800"
-          key={w.mint}
-          onPress={() => onOpen(w.mint)}
-        >
-          {w.image ? (
-            <Image className="h-8 w-8 rounded-full" source={{ uri: w.image }} />
-          ) : (
-            <View className="h-8 w-8 rounded-full bg-neutral-200 dark:bg-neutral-800" />
-          )}
-          <View className="flex-1">
-            <Text className="font-semibold text-neutral-900 dark:text-white">{w.symbol || w.name}</Text>
-            <Text className="text-sm text-neutral-500">{w.name}</Text>
-          </View>
-          <Ionicons color={mutedColor} name="chevron-forward" size={18} />
-        </Pressable>
-      ))}
+      <Label>Open a token</Label>
+      <Text className={`text-sm leading-5 ${SUB}`}>
+        Every pool, who is buying and selling, what a big sale would cost, and how much of the volume is real. For the
+        team behind a Solana token.
+      </Text>
+      <View className="flex-row items-center gap-2">
+        <View className="flex-1">
+          <Input
+            accessibilityLabel="Token address or link"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={(t) => (setText(t), setError(null))}
+            onSubmitEditing={() => text.trim() && go()}
+            placeholder="Address, pump.fun or Jupiter link"
+            returnKeyType="go"
+            value={text}
+          />
+        </View>
+        <Button isDisabled={!text.trim()} onPress={go}>
+          <Button.Label>Open</Button.Label>
+        </Button>
+      </View>
+      {error ? <Text className="text-sm text-red-600 dark:text-red-400">{error}</Text> : null}
     </View>
   )
 }

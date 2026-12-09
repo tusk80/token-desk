@@ -11,16 +11,18 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Button } from 'heroui-native/button'
-import { Card } from 'heroui-native/card'
 import { Input } from 'heroui-native/input'
 import { useState } from 'react'
-import { Alert, Linking, Pressable, Text, View } from 'react-native'
+import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import type { Desk } from '@/features/desk/data-access/desk-api'
+import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
 import { confirmSignature } from '@/features/desk/util/confirm-signature'
 import { parseAmount } from '@/features/desk/util/parse-amount'
+import { useTheme } from '@/features/shell/data-access/use-theme'
 import { createSignInPayload } from '@/features/wallet/util/create-sign-in-payload'
 import { createSignInSession } from '@/features/wallet/util/create-sign-in-session'
 import { formatError } from '@/features/wallet/util/format-error'
@@ -28,6 +30,10 @@ import { formatError } from '@/features/wallet/util/format-error'
 const API_URL = process.env.EXPO_PUBLIC_API_URL
 
 type Result = { ok: boolean; text: string; signature?: string }
+type Program = typeof TOKEN_PROGRAM_ADDRESS | typeof TOKEN_2022_PROGRAM_ADDRESS
+type Run = (label: string, fn: () => Promise<Result>) => void
+type Sheet = 'buyback' | 'burn' | 'giveup'
+export type Team = ReturnType<typeof useTeam>
 
 // Ask before anything that moves money or can't be undone; resolves false on Cancel.
 const confirm = (title: string, body: string, action: string) =>
@@ -38,7 +44,8 @@ const confirm = (title: string, body: string, action: string) =>
     ]),
   )
 
-export function DeskFeatureTeam({ desk }: { desk: Desk }) {
+// Team state lives above the desk's views, so switching views never signs the team out.
+export function useTeam(desk: Desk) {
   const wallet = useMobileWallet()
   const { account } = wallet
   const { cluster } = useAppCluster()
@@ -92,7 +99,7 @@ export function DeskFeatureTeam({ desk }: { desk: Desk }) {
     return confirmSignature({ lastValidBlockHeight: bh.lastValidBlockHeight, rpc: wallet.client.rpc, signature })
   }
 
-  const program = mint?.program === 'token-2022' ? TOKEN_2022_PROGRAM_ADDRESS : TOKEN_PROGRAM_ADDRESS
+  const program: Program = mint?.program === 'token-2022' ? TOKEN_2022_PROGRAM_ADDRESS : TOKEN_PROGRAM_ADDRESS
 
   const giveUp = (type: AuthorityType, what: string) =>
     run(what, async () => {
@@ -110,91 +117,214 @@ export function DeskFeatureTeam({ desk }: { desk: Desk }) {
       return { ok: true, signature, text: `Done: the ${what} is gone for good.` }
     })
 
+  return {
+    active: !!signedIn && signedIn === me,
+    busy,
+    clear: () => setResult(null),
+    giveUp,
+    onMainnet,
+    program,
+    result,
+    roles,
+    run,
+    send,
+    signIn,
+    signedIn,
+  }
+}
+
+// The Team view: who you are to this token. The actions themselves sit in the bar at the bottom.
+export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
+  const { token } = desk
   return (
-    <Card className="w-full p-4">
-      <Card.Body className="gap-3">
-        <Card.Title className="text-lg font-bold">Team mode</Card.Title>
-        {!signedIn || signedIn !== me ? (
-          <>
-            <Text className="text-sm leading-5 text-neutral-700 dark:text-neutral-300">
-              Run {token.symbol || 'this token'}? Sign in with the wallet that holds its switches or created it. Signing
-              in is free and sends nothing.
+    <View className="gap-3">
+      {!team.active ? (
+        <>
+          <Text className={`text-base leading-6 ${INK}`}>
+            Run {token.symbol || 'this token'}? Sign in with the wallet that holds its switches or created it. Signing
+            in is free and sends nothing.
+          </Text>
+          <Button isDisabled={!!team.busy} onPress={team.signIn}>
+            <Button.Label>{team.busy === 'signin' ? 'Waiting for your wallet…' : 'Sign in as the team'}</Button.Label>
+          </Button>
+        </>
+      ) : (
+        <>
+          <Text className={`text-base leading-6 ${INK}`}>
+            {team.roles.length
+              ? `Signed in as ${short(team.signedIn!)}: you hold the ${team.roles.join(' and the ')}.`
+              : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
+          </Text>
+          {!team.onMainnet ? (
+            <Text className="text-sm text-amber-700 dark:text-amber-400">
+              Switch to Mainnet in Settings: this token lives there.
             </Text>
-            <Button isDisabled={!!busy} onPress={signIn}>
-              <Button.Label>{busy === 'signin' ? 'Waiting for your wallet…' : 'Sign in as the team'}</Button.Label>
-            </Button>
-          </>
-        ) : (
-          <>
-            <Text className="text-sm leading-5 text-neutral-900 dark:text-white">
-              {roles.length
-                ? `Signed in as ${short(signedIn)}: you hold the ${roles.join(' and the ')}.`
-                : `Signed in as ${short(signedIn)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
+          ) : (
+            <Text className={`text-sm leading-5 ${SUB}`}>
+              Your team actions sit in the bar at the bottom of the screen, on every view.
             </Text>
-            {!onMainnet ? (
-              <Text className="text-sm text-amber-600">Switch to Mainnet in Settings: this token lives there.</Text>
-            ) : (
-              <>
-                <Buyback desk={desk} disabled={!!busy} run={run} />
-                <Burn desk={desk} disabled={!!busy} program={program} run={run} send={send} />
-                {roles.includes('mint switch') ? (
+          )}
+        </>
+      )}
+      <KeysNote />
+      <Status team={team} />
+    </View>
+  )
+}
+
+// Shown under every view once the team is signed in on mainnet.
+export function TeamActionBar({ desk, team }: { desk: Desk; team: Team }) {
+  return team.active && team.onMainnet ? <ActionBar desk={desk} team={team} /> : null
+}
+
+function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
+  const [sheet, setSheet] = useState<Sheet | null>(null)
+  const balance = useBalance(desk, team.program)
+  const insets = useSafeAreaInsets()
+  const { mutedColor } = useTheme()
+  const canBurn = desk.chain?.decimals != null && !!balance.data && balance.data.raw > 0n
+  const switches = team.roles.filter((r) => r !== 'creator (CoinGecko)')
+  const open = (s: Sheet) => (team.clear(), setSheet(s))
+  const close = () => setSheet(null)
+  const title = {
+    burn: `Burn ${desk.token.symbol}`,
+    buyback: `Buy back ${desk.token.symbol}`,
+    giveup: 'Give up a switch',
+  }
+
+  return (
+    <>
+      <View className="flex-row gap-2 border-t border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-black">
+        <View className="flex-1">
+          <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
+            <Button.Label>Buy back</Button.Label>
+          </Button>
+        </View>
+        {canBurn ? (
+          <Button isDisabled={!!team.busy} onPress={() => open('burn')} variant="secondary">
+            <Button.Label>Burn</Button.Label>
+          </Button>
+        ) : null}
+        {switches.length ? (
+          <Button isDisabled={!!team.busy} onPress={() => open('giveup')} variant="secondary">
+            <Button.Label>Give up</Button.Label>
+          </Button>
+        ) : null}
+      </View>
+
+      <Modal animationType="slide" onRequestClose={close} statusBarTranslucent transparent visible={!!sheet}>
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
+          <Pressable
+            accessibilityLabel="Close"
+            accessibilityRole="button"
+            className="bg-black/50"
+            style={StyleSheet.absoluteFill}
+            onPress={close}
+          />
+          <View
+            className="gap-4 rounded-t-3xl bg-white px-5 pt-3 dark:bg-neutral-900"
+            style={{ paddingBottom: insets.bottom + 20 }}
+          >
+            <View className="flex-row items-center">
+              <Text accessibilityRole="header" className={`flex-1 text-lg font-semibold ${INK}`}>
+                {sheet ? title[sheet] : ''}
+              </Text>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                className="h-11 w-11 items-center justify-center"
+                onPress={close}
+              >
+                <Ionicons color={mutedColor} name="close" size={24} />
+              </Pressable>
+            </View>
+            {sheet === 'buyback' ? <Buyback desk={desk} disabled={!!team.busy} run={team.run} /> : null}
+            {sheet === 'burn' && canBurn ? (
+              <Burn
+                balance={balance.data!}
+                desk={desk}
+                disabled={!!team.busy}
+                program={team.program}
+                refetch={() => void balance.refetch()}
+                run={team.run}
+                send={team.send}
+              />
+            ) : null}
+            {sheet === 'giveup' ? (
+              <View className="gap-2">
+                <Text className={`text-sm leading-5 ${SUB}`}>
+                  Giving up a switch can never be undone. You’ll be asked to confirm before your wallet sees anything.
+                </Text>
+                {switches.includes('mint switch') ? (
                   <Button
-                    isDisabled={!!busy}
-                    onPress={() => giveUp(AuthorityType.MintTokens, 'mint switch')}
+                    isDisabled={!!team.busy}
+                    onPress={() => team.giveUp(AuthorityType.MintTokens, 'mint switch')}
                     variant="outline"
                   >
                     <Button.Label>Give up the mint switch</Button.Label>
                   </Button>
                 ) : null}
-                {roles.includes('freeze switch') ? (
+                {switches.includes('freeze switch') ? (
                   <Button
-                    isDisabled={!!busy}
-                    onPress={() => giveUp(AuthorityType.FreezeAccount, 'freeze switch')}
+                    isDisabled={!!team.busy}
+                    onPress={() => team.giveUp(AuthorityType.FreezeAccount, 'freeze switch')}
                     variant="outline"
                   >
                     <Button.Label>Give up the freeze switch</Button.Label>
                   </Button>
                 ) : null}
-              </>
-            )}
-          </>
-        )}
-        <View className="flex-row items-start gap-2">
-          <Ionicons color="#10B981" name="lock-closed" size={14} />
-          <Text className="flex-1 text-xs leading-4 text-neutral-500">
-            Your keys stay in your wallet. Token Desk can’t sign or move anything: your wallet shows you every
-            transaction before you approve it.
-          </Text>
-        </View>
-        {busy && busy !== 'signin' ? (
-          <Text className="text-sm text-neutral-500">Waiting for your wallet and the chain…</Text>
-        ) : null}
-        {result ? <ResultLine result={result} /> : null}
-      </Card.Body>
-    </Card>
+              </View>
+            ) : null}
+            <KeysNote />
+            <Status team={team} />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </>
   )
 }
 
-function Buyback({
-  desk,
-  disabled,
-  run,
-}: {
-  desk: Desk
-  disabled: boolean
-  run: (label: string, fn: () => Promise<Result>) => void
-}) {
+function useBalance(desk: Desk, program: Program) {
+  const wallet = useMobileWallet()
+  const owner = wallet.account!.address
+  const { token } = desk
+  return useQuery({
+    queryKey: ['desk-balance', wallet.chain, owner, token.mint],
+    queryFn: async () => {
+      const [ata] = await findAssociatedTokenPda({
+        mint: address(token.mint),
+        owner: address(owner),
+        tokenProgram: program,
+      })
+      // getAccountInfo, not getTokenAccountBalance: the free PublicNode RPC refuses the latter.
+      // A missing token account (value null) is a zero balance, not an error; a failed read throws.
+      const { value } = await wallet.client.rpc
+        .getAccountInfo(ata, { commitment: 'confirmed', encoding: 'jsonParsed' })
+        .send()
+      const amt = (value?.data as { parsed?: { info?: { tokenAmount?: { amount: string; uiAmountString: string } } } })
+        ?.parsed?.info?.tokenAmount
+      return { ata, raw: BigInt(amt?.amount ?? '0'), ui: amt?.uiAmountString ?? '0' }
+    },
+  })
+}
+
+function Buyback({ desk, disabled, run }: { desk: Desk; disabled: boolean; run: Run }) {
   const wallet = useMobileWallet()
   const [sol, setSol] = useState('0.05')
   const { token } = desk
   return (
-    <View className="gap-2 border-t border-neutral-100 pt-3 dark:border-neutral-900">
-      <Text className="font-semibold text-neutral-900 dark:text-white">Buy back {token.symbol}</Text>
+    <View className="gap-3">
       <View className="flex-row items-center gap-2">
         <View className="flex-1">
-          <Input editable={!disabled} keyboardType="decimal-pad" onChangeText={setSol} value={sol} />
+          <Input
+            accessibilityLabel="Amount of SOL to spend"
+            editable={!disabled}
+            keyboardType="decimal-pad"
+            onChangeText={setSol}
+            value={sol}
+          />
         </View>
-        <Text className="text-neutral-700 dark:text-neutral-300">SOL</Text>
+        <Text className={`text-base ${SUB}`}>SOL</Text>
       </View>
       <Button
         isDisabled={disabled || !(Number(sol) > 0)}
@@ -230,56 +360,43 @@ function Buyback({
       >
         <Button.Label>Buy back with {sol || '0'} SOL</Button.Label>
       </Button>
+      <Text className={`text-xs leading-4 ${SUB}`}>
+        Routed through Jupiter. You see the amount and price impact before your wallet is asked to sign.
+      </Text>
     </View>
   )
 }
 
 function Burn({
+  balance,
   desk,
   disabled,
   program,
+  refetch,
   run,
   send,
 }: {
+  balance: NonNullable<ReturnType<typeof useBalance>['data']>
   desk: Desk
   disabled: boolean
-  program: typeof TOKEN_PROGRAM_ADDRESS | typeof TOKEN_2022_PROGRAM_ADDRESS
-  run: (label: string, fn: () => Promise<Result>) => void
+  program: Program
+  refetch: () => void
+  run: Run
   send: (ix: Instruction[]) => Promise<string>
 }) {
   const wallet = useMobileWallet()
   const [amount, setAmount] = useState('')
   const owner = wallet.account!.address
   const { token } = desk
-  const decimals = desk.chain?.decimals
-  const balance = useQuery({
-    queryKey: ['desk-balance', wallet.chain, owner, token.mint],
-    queryFn: async () => {
-      const [ata] = await findAssociatedTokenPda({
-        mint: address(token.mint),
-        owner: address(owner),
-        tokenProgram: program,
-      })
-      // getAccountInfo, not getTokenAccountBalance: the free PublicNode RPC refuses the latter.
-      // A missing token account (value null) is a zero balance, not an error; a failed read throws.
-      const { value } = await wallet.client.rpc
-        .getAccountInfo(ata, { commitment: 'confirmed', encoding: 'jsonParsed' })
-        .send()
-      const amt = (value?.data as { parsed?: { info?: { tokenAmount?: { amount: string; uiAmountString: string } } } })
-        ?.parsed?.info?.tokenAmount
-      return { ata, raw: BigInt(amt?.amount ?? '0'), ui: amt?.uiAmountString ?? '0' }
-    },
-  })
-  if (decimals == null || !balance.data || balance.data.raw === 0n) return null
+  const decimals = desk.chain!.decimals
   const raw = parseAmount(amount, decimals)
-  const valid = raw != null && raw > 0n && raw <= balance.data.raw
+  const valid = raw != null && raw > 0n && raw <= balance.raw
 
   return (
-    <View className="gap-2 border-t border-neutral-100 pt-3 dark:border-neutral-900">
-      <Text className="font-semibold text-neutral-900 dark:text-white">
-        Burn {token.symbol} <Text className="text-xs font-normal text-neutral-500">(you hold {balance.data.ui})</Text>
-      </Text>
+    <View className="gap-3">
+      <Text className={`text-sm ${SUB}`}>You hold {balance.ui}.</Text>
       <Input
+        accessibilityLabel={`Amount of ${token.symbol} to burn`}
         editable={!disabled}
         keyboardType="decimal-pad"
         onChangeText={setAmount}
@@ -298,7 +415,7 @@ function Burn({
             if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
             const ix = getBurnCheckedInstruction(
               {
-                account: balance.data!.ata,
+                account: balance.ata,
                 amount: raw!,
                 authority: address(owner),
                 decimals,
@@ -307,7 +424,7 @@ function Burn({
               { programAddress: program },
             )
             const signature = await send([ix])
-            void balance.refetch()
+            refetch()
             return { ok: true, signature, text: `Burned ${amount} ${token.symbol}.` }
           })
         }
@@ -319,15 +436,46 @@ function Burn({
   )
 }
 
-function ResultLine({ result }: { result: Result }) {
+function KeysNote() {
+  const { isDark } = useTheme()
   return (
-    <View className="gap-1">
-      <Text className={result.ok ? 'text-sm text-emerald-600' : 'text-sm text-red-500'}>{result.text}</Text>
-      {result.signature ? (
-        <Pressable onPress={() => Linking.openURL(`https://solscan.io/tx/${result.signature}`)}>
-          <Text className="text-sm text-sky-500 underline">See it on Solscan</Text>
-        </Pressable>
-      ) : null}
+    <View className="flex-row items-start gap-2">
+      <Ionicons color={isDark ? '#34D399' : '#059669'} name="lock-closed" size={14} />
+      <Text className={`flex-1 text-xs leading-4 ${SUB}`}>
+        Your keys stay in your wallet. Token Desk can’t sign or move anything: your wallet shows you every transaction
+        before you approve it.
+      </Text>
     </View>
+  )
+}
+
+function Status({ team }: { team: Team }) {
+  const { busy, result } = team
+  return (
+    <>
+      {busy && busy !== 'signin' ? (
+        <Text className={`text-sm ${SUB}`}>Waiting for your wallet and the chain…</Text>
+      ) : null}
+      {result ? (
+        <View accessibilityLiveRegion="polite" className="gap-1">
+          <Text
+            className={
+              result.ok ? 'text-sm text-emerald-700 dark:text-emerald-400' : 'text-sm text-red-600 dark:text-red-400'
+            }
+          >
+            {result.text}
+          </Text>
+          {result.signature ? (
+            <Pressable
+              accessibilityRole="link"
+              className="min-h-11 justify-center"
+              onPress={() => Linking.openURL(`https://solscan.io/tx/${result.signature}`)}
+            >
+              <Text className="text-sm text-blue-600 underline dark:text-blue-400">See it on Solscan</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </>
   )
 }
