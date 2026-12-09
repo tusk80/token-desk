@@ -5,6 +5,11 @@ const path = require('path')
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getDefaultConfig(__dirname)
 
+// The Cloudflare Worker in server/ is a separate project; keep Metro from crawling it.
+// Anchored to this folder so node_modules paths like react-dom/server stay visible.
+const serverDir = path.resolve(__dirname, 'server').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+config.resolver.blockList = [new RegExp(`^${serverDir}[\\\\/]`)]
+
 // Apply uniwind modifications before exporting
 const uniwindConfig = withUniwindConfig(config, {
   // relative path to your global.css file
