@@ -6,12 +6,25 @@ import type {
   BuiltTx,
   ProposeAction,
   TeamVault,
+  TokenLocks,
   VaultAction,
   VaultLookup,
   VaultProposal,
 } from '../../../../server/src/vault-types'
 
-export type { BuiltTx, DepthPoint, Flow, Gaps, Pool, ProposeAction, TeamVault, VaultAction, VaultLookup, VaultProposal }
+export type {
+  BuiltTx,
+  DepthPoint,
+  Flow,
+  Gaps,
+  Pool,
+  ProposeAction,
+  TeamVault,
+  TokenLocks,
+  VaultAction,
+  VaultLookup,
+  VaultProposal,
+}
 
 // The app holds no keys: every CoinGecko, Jupiter and RPC call goes through our server.
 const API_URL = process.env.EXPO_PUBLIC_API_URL
@@ -129,4 +142,14 @@ export function useVault(mint: string, wallet?: string | null, { poll = false } 
   // After this phone's own vault action: skip the server's short mint cache, so the change shows at once.
   const refreshNow = async () => client.setQueryData(key, await get<VaultLookup>(`${path}&fresh=1`))
   return Object.assign(query, { refreshNow })
+}
+
+// Streamflow and Jupiter Lock locks for the token. Locks change slowly: five minutes, like the server's cache.
+export function useLocks(mint: string) {
+  return useQuery({
+    queryKey: ['locks', mint],
+    queryFn: () => get<TokenLocks>(`/api/locks?mint=${mint}`),
+    retry,
+    staleTime: 300_000,
+  })
 }

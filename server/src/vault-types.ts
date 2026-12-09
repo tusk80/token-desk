@@ -62,3 +62,21 @@ export interface BuiltTx {
   vault: string;
   index?: string;
 }
+
+// --- Locks and vesting (Streamflow, Jupiter Lock) ---
+
+export type LockSource = "Streamflow" | "Jupiter Lock";
+export type SourceStatus = { name: LockSource; status: "ok" | "too many" | "failed"; found: number };
+
+export interface TokenLocks {
+  sources: SourceStatus[];
+  locked: string; // raw units still locked now, across the sources that answered
+  lockedPct: number | null; // of the current supply
+  count: number; // locks with something still locked
+  cancelable: { count: number; raw: string }; // of those, ones their maker can take back early
+  nextUnlock: { at: number; raw: string } | null; // earliest upcoming unlock of 0.01%+ of supply, summed over locks unlocking then
+  allUnlockedAt: number | null; // null when nothing is locked, or when some lock never fully unlocks
+  neverUnlock: number; // locks that never fully unlock
+  biggest: { source: LockSource; address: string; recipient: string; raw: string; until: number; kind: "lock" | "vesting"; cancelable: boolean }[];
+  at?: string;
+}

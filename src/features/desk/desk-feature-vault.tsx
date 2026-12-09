@@ -12,17 +12,20 @@ import {
   type Desk,
   type ProposeAction,
   type TeamVault,
+  type TokenLocks,
   type VaultLookup,
   type VaultProposal,
 } from '@/features/desk/data-access/desk-api'
 import { confirm, KeysNote, Status, useBalance, type Team } from '@/features/desk/desk-feature-team'
 import { FindingRow, INK, Line, Loading, Muted, Panel, SUB } from '@/features/desk/ui/desk-ui'
-import { pct, short, usd } from '@/features/desk/ui/format'
+import { count, pct, plural, short, usd } from '@/features/desk/ui/format'
 import {
   amountText,
+  dateText,
   isOpen,
   noticeText,
   proposalText,
+  shareText,
   statusText,
   vaultSummary,
   vaultWeaknesses,
@@ -76,6 +79,118 @@ export function VaultCard({ desk, team, vault }: { desk: Desk; team?: Team; vaul
         ))
       )}
     </Panel>
+  )
+}
+
+// Streamflow and Jupiter Lock: tokens held back until a date. Shown beside the vault, because a lock and a vault
+// protect holders differently: a lock releases everything at once on its date; a vault gives notice every time.
+export function LocksCard({ desk, locks }: { desk: Desk; locks: UseQueryResult<TokenLocks, Error> }) {
+  return (
+    <Panel title="Locks">
+      {locks.isPending ? (
+        <Loading />
+      ) : !locks.data ? (
+        <FindingRow
+          finding={{
+            text: `Couldn’t check Streamflow and Jupiter locks: ${locks.error?.message ?? ''}`,
+            tone: 'unknown',
+          }}
+        />
+      ) : (
+        <LocksBody desk={desk} l={locks.data} />
+      )}
+      <Muted>
+        A lock releases its tokens on a date, all at once and with no notice. A team vault gives notice before every
+        move.
+      </Muted>
+    </Panel>
+  )
+}
+
+const DAY = 86_400
+
+function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
+  const now = useNowSec()
+  const sym = desk.token.symbol || 'tokens'
+  const dec = desk.chain?.decimals ?? 0
+  const amount = (raw: string) => `${amountText(raw, dec)} ${sym}${shareText(raw, desk)}`
+  const read = l.sources.filter((s) => s.status === 'ok').map((s) => s.name)
+  const share =
+    l.lockedPct == null
+      ? amount(l.locked)
+      : `${l.lockedPct < 0.01 ? 'Under 0.01' : l.lockedPct.toLocaleString('en-US', { maximumFractionDigits: 2 })}% of the supply`
+  return (
+    <>
+      {l.sources
+        .filter((s) => s.status !== 'ok')
+        .map((s) => (
+          <FindingRow
+            finding={{
+              text:
+                s.status === 'too many'
+                  ? `${s.name}: ${count(s.found)} locks, too many to total here`
+                  : `Couldn’t check ${s.name} locks`,
+              tone: 'unknown',
+            }}
+            key={s.name}
+          />
+        ))}
+      {!read.length ? null : l.count === 0 ? (
+        <FindingRow finding={{ text: `No ${read.join(' or ')} lock holds ${sym} right now`, tone: 'info' }} />
+      ) : (
+        <>
+          <Text className={`text-base leading-6 ${INK}`}>
+            {share} is locked in {plural(l.count, 'lock', 'locks')} ({read.join(' and ')}).
+          </Text>
+          <FindingRow
+            finding={
+              l.nextUnlock
+                ? {
+                    // Within a month is worth a holder's attention; later is just a date.
+                    text: `Next unlock: ${amount(l.nextUnlock.raw)} on ${dateText(l.nextUnlock.at)}`,
+                    tone: l.nextUnlock.at - now < 30 * DAY ? 'warn' : 'info',
+                  }
+                : { text: 'No unlock of 0.01% of the supply or more is coming', tone: 'ok' }
+            }
+          />
+          {l.allUnlockedAt ? (
+            <FindingRow finding={{ text: `Everything is unlocked by ${dateText(l.allUnlockedAt)}`, tone: 'info' }} />
+          ) : l.neverUnlock ? (
+            <FindingRow
+              finding={{
+                text: `${plural(l.neverUnlock, 'lock never fully unlocks', 'locks never fully unlock')}`,
+                tone: 'info',
+              }}
+            />
+          ) : null}
+          {l.cancelable.count ? (
+            <Line
+              good={false}
+              text={`${plural(l.cancelable.count, 'lock', 'locks')} (${amount(l.cancelable.raw)}) can be cancelled by whoever made ${l.cancelable.count === 1 ? 'it' : 'them'}: those tokens can come back early`}
+            />
+          ) : (
+            <Line good text="None of them can be cancelled early by whoever made them" />
+          )}
+          {l.biggest.map((b) => (
+            <Pressable
+              accessibilityHint="Opens the lock on Solscan"
+              accessibilityRole="button"
+              className="min-h-11 justify-center"
+              key={b.address}
+              onPress={() => solscan(b.address)}
+            >
+              <Text className={`text-sm ${INK}`}>
+                {amountText(b.raw, dec)} {sym}{' '}
+                <Text className={`text-xs ${SUB}`}>
+                  {b.source} {b.kind} · until {b.until >= 32_503_680_000 ? 'never' : dateText(b.until)}
+                  {b.cancelable ? ' · can be cancelled' : ''}
+                </Text>
+              </Text>
+            </Pressable>
+          ))}
+        </>
+      )}
+    </>
   )
 }
 

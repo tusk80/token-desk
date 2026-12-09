@@ -24,12 +24,15 @@ export function amountText(raw: string | bigint, decimals: number) {
   return (Number(raw) / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: 2 })
 }
 
-function shareText(raw: string, desk: Desk) {
+export function shareText(raw: string, desk: Desk) {
   const supply = desk.chain?.supply ? BigInt(desk.chain.supply) : 0n
   if (!supply) return ''
   const bp = Number((BigInt(raw) * 10_000n) / supply) // basis points, so tiny shares don't read as 0%
   return ` (${bp < 1 ? 'under 0.01' : (bp / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}% of supply)`
 }
+
+export const dateText = (sec: number) =>
+  new Date(sec * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function actionText(a: VaultAction, desk: Desk) {
   const sym = desk.token.symbol || 'tokens'

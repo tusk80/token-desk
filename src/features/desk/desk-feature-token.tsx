@@ -11,6 +11,7 @@ import {
   useDepth,
   useDesk,
   useFlow,
+  useLocks,
   useVault,
   type Desk,
   type DepthResult,
@@ -18,7 +19,7 @@ import {
 } from '@/features/desk/data-access/desk-api'
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
 import { DeskFeatureTeam, TeamActionBar, useTeam } from '@/features/desk/desk-feature-team'
-import { VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
+import { LocksCard, VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
 import {
   CoinGeckoLink,
   FindingRow,
@@ -141,11 +142,12 @@ function Loaded({
   const { isDark, tintColor } = useTheme()
   // Signed in, the team's own wallet joins the vault search, so a team finds its vault before anyone names it.
   const vault = useVault(desk.token.mint, team.active ? team.signedIn : null, { poll: true })
+  const locks = useLocks(desk.token.mint)
   const [segment, setSegment] = useState<Segment>('overview')
   const refresh = (
     <RefreshControl
       colors={[tintColor]}
-      onRefresh={() => void Promise.all([refetch(), vault.refetch()])}
+      onRefresh={() => void Promise.all([refetch(), vault.refetch(), locks.refetch()])}
       progressBackgroundColor={isDark ? '#262626' : '#FFFFFF'}
       refreshing={refreshing || vault.isRefetching}
     />
@@ -193,6 +195,7 @@ function Loaded({
           <>
             {/* Who can move the team's tokens, and what they plan: the first thing a holder needs. */}
             <VaultCard desk={desk} team={team} vault={vault} />
+            <LocksCard desk={desk} locks={locks} />
             <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
           </>
         ) : segment === 'pools' ? (

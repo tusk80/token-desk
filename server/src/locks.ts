@@ -5,6 +5,9 @@
 
 import { PublicKey } from "@solana/web3.js";
 import { Buffer } from "buffer";
+import type { LockSource, SourceStatus, TokenLocks } from "./vault-types";
+
+export type { SourceStatus, TokenLocks };
 
 export const STREAMFLOW = "strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m";
 export const JUPITER_LOCK = "LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn";
@@ -23,7 +26,7 @@ export const JUPITER_QUERY = {
 };
 
 export interface Lock {
-  source: "Streamflow" | "Jupiter Lock";
+  source: LockSource;
   address: string;
   maker: string; // who funded it: Streamflow's sender, Jupiter's creator
   recipient: string;
@@ -117,20 +120,6 @@ export function nextUnlock(l: Lock, now: number): { at: number; raw: bigint } | 
   else t = l.end;
   if (t > l.end) t = l.end;
   return { at: t, raw: unlocked(l, t) - done };
-}
-
-export type SourceStatus = { name: Lock["source"]; status: "ok" | "too many" | "failed"; found: number };
-
-export interface TokenLocks {
-  sources: SourceStatus[];
-  locked: string; // raw units still locked now, across the sources that answered
-  lockedPct: number | null; // of the current supply
-  count: number; // locks with something still locked
-  cancelable: { count: number; raw: string }; // of those, ones their maker can take back early
-  nextUnlock: { at: number; raw: string } | null; // earliest upcoming unlock of 0.01%+ of supply, summed over locks unlocking then
-  allUnlockedAt: number | null; // null when nothing is locked, or when some lock never fully unlocks
-  neverUnlock: number; // locks that never fully unlock
-  biggest: { source: Lock["source"]; address: string; recipient: string; raw: string; until: number; kind: Lock["kind"]; cancelable: boolean }[];
 }
 
 export function summarize(locks: Lock[], sources: SourceStatus[], supply: bigint, now: number): TokenLocks {
