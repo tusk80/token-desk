@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useStore } from '@nanostores/react'
+import { atom } from 'nanostores'
 import { createMMKV } from 'react-native-mmkv'
 
 import { APP_STORAGE_ID } from '@/features/cluster/data-access/create-cluster-props'
@@ -13,7 +14,7 @@ export interface Watched {
 const storage = createMMKV({ id: APP_STORAGE_ID })
 const KEY = 'desk:watchlist'
 
-function read(): Watched[] {
+export function readWatchlist(): Watched[] {
   try {
     return JSON.parse(storage.getString(KEY) ?? '[]')
   } catch {
@@ -21,12 +22,15 @@ function read(): Watched[] {
   }
 }
 
+// One shared list, so starring a token on its desk shows up on the home screen at once.
+const $watchlist = atom<Watched[]>(readWatchlist())
+
 // The tokens a team watches stay on this phone only.
 export function useWatchlist() {
-  const [list, setList] = useState<Watched[]>(read)
+  const list = useStore($watchlist)
   const save = (next: Watched[]) => {
     storage.set(KEY, JSON.stringify(next))
-    setList(next)
+    $watchlist.set(next)
   }
   return {
     list,

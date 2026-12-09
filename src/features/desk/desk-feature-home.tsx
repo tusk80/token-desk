@@ -6,6 +6,7 @@ import { Input } from 'heroui-native/input'
 import { useState } from 'react'
 import { Image, Linking, Pressable, Text, View } from 'react-native'
 
+import { DeskAlertsCard } from '@/features/desk/alerts/desk-alerts-card'
 import { useWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
@@ -74,6 +75,7 @@ export function DeskFeatureHome() {
       </Card>
 
       {list.length > 0 ? <TokenList title="Your tokens" items={list} onOpen={open} /> : null}
+      <DeskAlertsCard />
       <TokenList title="Try one: see it as its team would" items={EXAMPLES} onOpen={open} />
 
       <Pressable onPress={() => Linking.openURL('https://www.coingecko.com/en/api')}>

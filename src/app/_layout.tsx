@@ -1,7 +1,13 @@
 import '../global.css'
 
+// Defines the background alerts task at startup: Android may wake the app headless to run it.
+import '@/features/desk/alerts/alerts-task'
+
 import Ionicons from '@expo/vector-icons/Ionicons'
+import * as Notifications from 'expo-notifications'
+import { router } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
+import { useEffect } from 'react'
 import { AppProviders } from '@/features/core/data-access/app-providers'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
@@ -15,6 +21,13 @@ export default function Layout() {
 
 function AppTabs() {
   const { backgroundColor, isDark, mutedColor, tintColor } = useTheme()
+  const response = Notifications.useLastNotificationResponse()
+
+  // Tapping an alert opens that token's desk.
+  useEffect(() => {
+    const mint = response?.notification.request.content.data?.mint
+    if (typeof mint === 'string') router.push({ pathname: '/desk/[mint]', params: { mint } })
+  }, [response])
 
   return (
     <Tabs
