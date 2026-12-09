@@ -89,9 +89,28 @@ const FALLBACK_RPC = "https://api.mainnet-beta.solana.com";
 
 // Public nodes rate-limit Cloudflare's shared IPs now and then; one or two short retries clear most of it.
 // shortcut: retries only paper over a shared keyless node; a Helius key in SOLANA_RPC_URL is the real fix.
+// The keyed RPC, if SOLANA_RPC_URL is a real URL. A bare key or a typo is ignored (and said once, without its
+// value), so one bad secret can't break every chain read.
+let warnedBadRpc = false;
+export function keyedRpc(env: Env): string | null {
+  const u = env.SOLANA_RPC_URL?.trim();
+  if (!u) return null;
+  if (/^https:\/\/\S+$/.test(u)) return u;
+  if (!warnedBadRpc) console.log("SOLANA_RPC_URL is set but isn't an https URL; using the public node");
+  warnedBadRpc = true;
+  return null;
+}
+
+// Secrets never reach a log line: error messages can quote a URL that holds a key.
+export function redact(env: Env, message: string): string {
+  let out = message;
+  for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY]) if (secret && secret.length >= 8) out = out.split(secret.trim()).join("<secret>");
+  return out.replace(/https?:\/\/\S+/g, "<url>").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
+}
+
 async function rpcPost(env: Env, body: string): Promise<{ status: number; text: string }> {
   for (let attempt = 0; ; attempt++) {
-    const url = attempt === 1 ? FALLBACK_RPC : env.SOLANA_RPC_URL || PUBLIC_RPC;
+    const url = attempt === 1 ? FALLBACK_RPC : keyedRpc(env) || PUBLIC_RPC;
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
     const text = await res.text();
     // Any refusal (429, 403/413 from the fallback, a -32005 body) moves on to the next try.
@@ -456,7 +475,7 @@ async function searchLocks(
     params: [program, { encoding: "base64", commitment: "confirmed", filters, dataSlice: slice }],
   });
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(env.SOLANA_RPC_URL || FALLBACK_RPC, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
+    const res = await fetch(keyedRpc(env) || FALLBACK_RPC, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
     if (!res || res.status === 429) {
       await new Promise((r) => setTimeout(r, 600));
       continue;
@@ -467,7 +486,7 @@ async function searchLocks(
     const parsed: any = res.ok ? JSON.parse(text) : null;
     if (!parsed || parsed.error || !Array.isArray(parsed.result)) {
       // Status and RPC error code only: the RPC URL may hold a key.
-      console.log("locks search failed", name, res.status, parsed?.error?.code ?? "", text.slice(0, 80).replace(/https?:\/\/\S+/g, "<url>"));
+      console.log("locks search failed", name, res.status, parsed?.error?.code ?? "", redact(env, text.slice(0, 80)));
       break;
     }
     const locks = parsed.result.map((a: { pubkey: string; account: { data: [string, string] } }) =>
@@ -575,7 +594,7 @@ export default {
       return json({ error: "Not found" }, 404);
     } catch (e) {
       if (e instanceof InputError) return json({ error: e.message }, 400);
-      console.log("api error", (e as Error).message);
+      console.log("api error", redact(env, (e as Error).message));
       if (e instanceof UpstreamError && e.status === 404) return json({ error: "CoinGecko doesn’t know this token yet." }, 404);
       return json({ error: "The data sources are busy. Try again in a minute." }, 502);
     }
