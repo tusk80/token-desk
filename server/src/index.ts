@@ -3,6 +3,7 @@
 //   GET /api/flow?mint=&pools=a,b  wallet flow and wash evidence from recent trades (max 3 pools)
 //   GET /api/depth?mint=          what selling/buying $1K/$10K/$50K really costs (Jupiter quotes)
 //   GET /api/vault?mint=&wallet=  the team's vault: what it holds, its rules, pending moves (Squads v4)
+//   GET /api/locks?mint=          Streamflow and Jupiter Lock locks and vesting: how much is held back, until when
 //   POST /api/vault/{lock,propose,vote,execute}?mint=   unsigned vault transactions for the phone to sign
 
 import * as multisig from "@sqds/multisig";
@@ -30,6 +31,7 @@ import {
   type Token,
 } from "./vault";
 import type { TeamVault, VaultLookup } from "./vault-types";
+import { JUPITER_LOCK, JUPITER_QUERY, STREAMFLOW, STREAMFLOW_QUERY, decodeJupiter, decodeStreamflow, summarize, type Lock, type SourceStatus, type TokenLocks } from "./locks";
 
 interface Env {
   CG_API_KEY: string;
@@ -433,6 +435,77 @@ async function vaultBuild(env: Env, mint: string, what: string, body: unknown) {
   throw new InputError("Unknown vault action.");
 }
 
+// --- Locks and vesting (Streamflow, Jupiter Lock) ---
+
+// Searching a program's accounts by mint is an "indexed" call the free PublicNode refuses; Solana's own public
+// node answers it, and so does a keyed RPC set as SOLANA_RPC_URL.
+const MAX_LOCK_ANSWER = 1_500_000; // characters of JSON: past this a token has too many locks to total here
+
+async function searchLocks(
+  env: Env,
+  name: Lock["source"],
+  program: string,
+  filters: unknown[],
+  slice: { offset: number; length: number },
+  decode: (address: string, slice: Uint8Array) => Lock,
+): Promise<{ source: SourceStatus; locks: Lock[] }> {
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "getProgramAccounts",
+    params: [program, { encoding: "base64", commitment: "confirmed", filters, dataSlice: slice }],
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(env.SOLANA_RPC_URL || FALLBACK_RPC, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
+    if (!res || res.status === 429) {
+      await new Promise((r) => setTimeout(r, 600));
+      continue;
+    }
+    const text = await res.text();
+    // Counted without parsing: JUP has thousands of Jupiter locks, more than this server should read per desk.
+    if (text.length > MAX_LOCK_ANSWER) return { source: { name, status: "too many", found: text.split('"pubkey"').length - 1 }, locks: [] };
+    const parsed: any = res.ok ? JSON.parse(text) : null;
+    if (!parsed || parsed.error || !Array.isArray(parsed.result)) {
+      // Status and RPC error code only: the RPC URL may hold a key.
+      console.log("locks search failed", name, res.status, parsed?.error?.code ?? "", text.slice(0, 80).replace(/https?:\/\/\S+/g, "<url>"));
+      break;
+    }
+    const locks = parsed.result.map((a: { pubkey: string; account: { data: [string, string] } }) =>
+      decode(a.pubkey, Uint8Array.from(Buffer.from(a.account.data[0], "base64"))),
+    );
+    return { source: { name, status: "ok", found: locks.length }, locks };
+  }
+  return { source: { name, status: "failed", found: 0 }, locks: [] };
+}
+
+async function tokenLocks(env: Env, mint: string): Promise<TokenLocks & { at: string }> {
+  const hit = memo.get(`locks:${mint}`);
+  if (hit && Date.now() - hit.at < 300_000) return hit.value as TokenLocks & { at: string };
+  const token = await tokenOf(env, mint);
+  const [s, j] = await Promise.all([
+    searchLocks(
+      env,
+      "Streamflow",
+      STREAMFLOW,
+      [{ memcmp: { offset: STREAMFLOW_QUERY.mintAt, bytes: mint } }, { memcmp: { offset: STREAMFLOW_QUERY.openAt, bytes: "1" } }],
+      STREAMFLOW_QUERY.slice,
+      decodeStreamflow,
+    ),
+    searchLocks(
+      env,
+      "Jupiter Lock",
+      JUPITER_LOCK,
+      [{ dataSize: JUPITER_QUERY.size }, { memcmp: { offset: 0, bytes: JUPITER_QUERY.discriminator } }, { memcmp: { offset: JUPITER_QUERY.mintAt, bytes: mint } }],
+      JUPITER_QUERY.slice,
+      decodeJupiter,
+    ),
+  ]);
+  const result = { ...summarize([...s.locks, ...j.locks], [s.source, j.source], token.supply, Math.floor(Date.now() / 1000)), at: new Date().toISOString() };
+  // A source that failed is retried on the next open, not remembered for five minutes.
+  if (s.source.status !== "failed" && j.source.status !== "failed") memo.set(`locks:${mint}`, { at: Date.now(), value: result });
+  return result;
+}
+
 // The phone's Solana calls go through here, so it only needs our one domain: some phone networks
 // can't resolve public RPC hosts (seen on a real device), and a keyed RPC would stay server-side.
 // Read-only methods only: the wallet itself sends transactions, so this can't relay anything.
@@ -475,6 +548,7 @@ export default {
     if (!isAddress(mint)) return json({ error: "That isn’t a Solana token address." }, 400);
     try {
       if (url.pathname === "/api/desk") return json(await desk(env, mint));
+      if (url.pathname === "/api/locks") return json(await tokenLocks(env, mint));
       if (url.pathname === "/api/vault" && req.method === "GET")
         return json(await vaultLookup(env, mint, url.searchParams.get("wallet"), url.searchParams.get("fresh") === "1"));
       if (url.pathname.startsWith("/api/vault/") && req.method === "POST") {
