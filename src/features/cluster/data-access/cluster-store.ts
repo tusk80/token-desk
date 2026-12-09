@@ -35,7 +35,8 @@ interface StoredClusterState {
   clusters?: StoredCluster[]
 }
 
-const DEFAULT_CLUSTER_ID = 'solana:devnet' as SolanaClusterId
+// Token Desk acts on real tokens, so mainnet is the default; devnet stays one tap away in Settings.
+const DEFAULT_CLUSTER_ID = 'solana:mainnet' as SolanaClusterId
 
 export const DEFAULT_CLUSTERS = [
   {
@@ -56,7 +57,7 @@ export const DEFAULT_CLUSTERS = [
   {
     id: 'solana:mainnet' as SolanaClusterId,
     label: 'Mainnet',
-    url: '',
+    url: 'https://solana-rpc.publicnode.com',
   },
 ] as const satisfies readonly Omit<AppCluster, 'isEnabled'>[]
 

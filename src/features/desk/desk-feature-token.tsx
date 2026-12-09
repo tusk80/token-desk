@@ -14,6 +14,7 @@ import {
   type FlowResult,
 } from '@/features/desk/data-access/desk-api'
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
+import { DeskFeatureTeam } from '@/features/desk/desk-feature-team'
 import { ago, pct, price, short, span, usd } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
@@ -45,6 +46,7 @@ export function DeskFeatureToken({ mint }: { mint: string }) {
       ) : (
         <Overview desk={desk.data} />
       )}
+      {desk.data ? <DeskFeatureTeam desk={desk.data} /> : null}
       {desk.data ? <Switches desk={desk.data} /> : null}
       {desk.data ? <Pools desk={desk.data} /> : null}
       <Section icon="water-outline" title="What a big trade costs">

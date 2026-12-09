@@ -190,6 +190,29 @@ async function depth(env: Env, mint: string) {
   return result;
 }
 
+const SOL = "So11111111111111111111111111111111111111112";
+
+// An unsigned SOL -> token swap for the team's own wallet; the phone signs it, we never can.
+async function buyback(env: Env, mint: string, wallet: string, lamports: bigint) {
+  const q = await fetch(`${env.JUP_API}/quote?inputMint=${SOL}&outputMint=${mint}&amount=${lamports}&slippageBps=100`);
+  const quote: any = await q.json();
+  if (!q.ok || quote.error) throw new UpstreamError(400, "no route");
+  const s = await fetch(`${env.JUP_API}/swap`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ quoteResponse: quote, userPublicKey: wallet, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true }),
+  });
+  const swap: any = await s.json();
+  if (!s.ok || !swap.swapTransaction) throw new UpstreamError(502, "swap build failed");
+  return {
+    transaction: swap.swapTransaction as string,
+    // The app confirms against this: past it, the swap can no longer land.
+    lastValidBlockHeight: String(swap.lastValidBlockHeight),
+    outAmount: quote.outAmount as string,
+    priceImpactPct: Number(quote.priceImpactPct) * 100,
+  };
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -211,6 +234,17 @@ export default {
         return json(await flow(env, mint, pools));
       }
       if (url.pathname === "/api/depth") return json(await depth(env, mint));
+      if (url.pathname === "/api/buyback") {
+        const wallet = url.searchParams.get("wallet");
+        const sol = Number(url.searchParams.get("sol"));
+        if (!isAddress(wallet) || !(sol > 0 && sol <= 1000)) return json({ error: "Give a wallet and 0 to 1000 SOL." }, 400);
+        try {
+          return json(await buyback(env, mint, wallet, BigInt(Math.round(sol * 1e9))));
+        } catch (e) {
+          if (e instanceof UpstreamError && e.status === 400) return json({ error: "Jupiter has no route to buy this token right now." }, 400);
+          throw e;
+        }
+      }
       return json({ error: "Not found" }, 404);
     } catch (e) {
       console.log("api error", (e as Error).message);
