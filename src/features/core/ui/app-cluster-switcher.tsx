@@ -75,8 +75,9 @@ function ClusterStatusChip({ isActive, isEnabled }: { isActive: boolean; isEnabl
 
   if (isEnabled) {
     return (
+      // A URL is set; nothing checked that it answers, so not "Ready".
       <Chip color="default" size="sm" variant="soft">
-        Ready
+        Configured
       </Chip>
     )
   }

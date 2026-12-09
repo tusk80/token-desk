@@ -22,8 +22,11 @@ export function price(n: number | null | undefined) {
   if (n == null) return '–'
   if (n >= 1) return `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
   if (n === 0 || n >= 1e-4) return `$${Number(n.toPrecision(4))}`
-  const zeros = -Math.floor(Math.log10(n)) - 1
-  const digits = String(Math.round(n * 10 ** (zeros + 4))).replace(/0+$/, '')
+  // From the rounded exponential form, so a carry (9.9996e-5 to 1.000e-4) moves the exponent too.
+  const [mantissa, exp] = n.toExponential(3).split('e')
+  if (+exp >= -4) return `$${Number(n.toPrecision(4))}`
+  const zeros = -exp - 1
+  const digits = mantissa.replace('.', '').replace(/0+$/, '')
   return `$0.0${[...String(zeros)].map((d) => SUBSCRIPT[+d]).join('')}${digits}`
 }
 

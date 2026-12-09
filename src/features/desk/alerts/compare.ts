@@ -39,7 +39,8 @@ export function compare(prev: Snapshot, next: Snapshot): string[] {
     )
   }
 
-  if (prev.liquidityUsd && next.liquidityUsd != null) {
+  // Snapshots saved before poolsCapped existed hold CoinGecko's token-wide figure, not the pool sum: not comparable.
+  if (prev.poolsCapped !== undefined && prev.liquidityUsd && next.liquidityUsd != null) {
     const d = change(prev.liquidityUsd, next.liquidityUsd)
     if (d <= -LIQUIDITY_DROP_PCT)
       out.push(`Money in pools fell ${Math.round(-d)}%: ${usd(prev.liquidityUsd)} → ${usd(next.liquidityUsd)}.`)
@@ -52,7 +53,8 @@ export function compare(prev: Snapshot, next: Snapshot): string[] {
   }
 
   const known = new Set(prev.pools.map((p) => p.address))
-  const opened = next.pools.filter((p) => !known.has(p.address))
+  // On a full first page, pools drift in and out of the top 20, so "not seen before" doesn't mean new.
+  const opened = prev.poolsCapped || next.poolsCapped ? [] : next.pools.filter((p) => !known.has(p.address))
   // A brand-new pool for your token is often a copycat or a scam pair; the team should know either way.
   if (opened.length)
     out.push(

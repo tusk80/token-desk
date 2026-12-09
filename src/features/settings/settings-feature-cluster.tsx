@@ -52,8 +52,8 @@ export function SettingsFeatureCluster() {
             </Card.Description>
           </Card.Body>
           <Input
-            // A visible edge: in the dark theme the field is otherwise the same colour as its card.
-            className="border border-neutral-300 dark:border-neutral-700"
+            // Its own fill: the default variant matches the card's colour in the dark theme and the field disappears.
+            variant="secondary"
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
