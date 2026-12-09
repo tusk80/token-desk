@@ -7,6 +7,7 @@ import { Pressable, Text, View } from 'react-native'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 import { ShellUiThemeSwitcher } from '@/features/shell/ui/shell-ui-theme-switcher'
+import { Label } from '@/features/desk/ui/desk-ui'
 import packageJson from '../../../package.json'
 
 export function SettingsFeatureEntry() {
@@ -25,11 +26,16 @@ export function SettingsFeatureEntry() {
                 <Card.Title className="flex-1 text-xl font-bold">Cluster</Card.Title>
                 <Ionicons color={tintColor} name="chevron-forward" size={18} />
               </View>
-              <Card.Description className="leading-relaxed">RPC and wallet authorization target.</Card.Description>
+              <Card.Description className="leading-relaxed">
+                The Solana network the app reads from and your wallet signs on.
+              </Card.Description>
             </Card>
           </Pressable>
         </Link>
-        <ShellUiThemeSwitcher />
+        <View className="gap-2">
+          <Label>Theme</Label>
+          <ShellUiThemeSwitcher />
+        </View>
       </View>
       <Text className="w-full py-3 text-center text-muted">{`${appName} v${appVersion}`}</Text>
     </ShellUiPage>

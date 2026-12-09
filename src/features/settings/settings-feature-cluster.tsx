@@ -28,7 +28,9 @@ export function SettingsFeatureCluster() {
             <Ionicons color={tintColor} name="server-outline" size={22} />
             <Card.Title className="text-xl font-bold">Cluster</Card.Title>
           </View>
-          <Card.Description className="leading-relaxed">RPC and wallet authorization target.</Card.Description>
+          <Card.Description className="leading-relaxed">
+            The Solana network the app reads from and your wallet signs on.
+          </Card.Description>
         </Card.Body>
         <AppClusterSwitcher
           onSelectCluster={(clusterId) => {
@@ -50,6 +52,8 @@ export function SettingsFeatureCluster() {
             </Card.Description>
           </Card.Body>
           <Input
+            // A visible edge: in the dark theme the field is otherwise the same colour as its card.
+            className="border border-neutral-300 dark:border-neutral-700"
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"

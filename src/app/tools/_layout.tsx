@@ -27,8 +27,6 @@ export default function ToolsLayout() {
           title: 'Tools',
         }}
       />
-      <Stack.Screen name="network" options={{ title: 'Network tools' }} />
-      <Stack.Screen name="transaction" options={{ title: 'Transaction tools' }} />
       <Stack.Screen
         name="wallet-actions"
         options={{
