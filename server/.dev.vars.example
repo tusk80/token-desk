@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `npm run dev`. In production: `npx wrangler secret put CG_API_KEY`.
+CG_API_KEY=your-coingecko-api-key
+# demo (free Demo key) or pro (Analyst and up: adds top holders)
+CG_PLAN=demo
