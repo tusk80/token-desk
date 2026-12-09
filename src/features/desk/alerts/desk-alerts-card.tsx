@@ -80,6 +80,9 @@ export function DeskAlertsCard() {
             pool opens, a pool drifts off price, the price moves 15% or more, or a switch changes hands. Plus a brief
             every morning after 8:00.
           </Text>
+          {list.length ? (
+            <Text className={`text-xs ${SUB}`}>Watching {list.map((w) => w.symbol || w.name).join(', ')}.</Text>
+          ) : null}
           <Button
             isDisabled={busy || list.length === 0}
             onPress={() =>

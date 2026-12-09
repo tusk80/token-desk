@@ -11,7 +11,7 @@ import { useDesk } from '@/features/desk/data-access/desk-api'
 import { useWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { CoinGeckoLink, INK, Label, Signal, SUB, SURFACE, TokenLogo } from '@/features/desk/ui/desk-ui'
 import { byTone, deskFindings, tradeMix, type Finding } from '@/features/desk/ui/findings'
-import { price, usd } from '@/features/desk/ui/format'
+import { ago, price, usd } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 
@@ -109,7 +109,9 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
     <Pressable
       accessibilityHint="Opens its desk"
       accessibilityLabel={
-        d ? `${name}, ${price(d.token.priceUsd)}. ${signals.map((s) => s.label).join(', ')}` : `${name}, loading`
+        d
+          ? `${name}, ${price(d.token.priceUsd)}, updated ${ago(d.at)}. ${signals.map((s) => s.label).join(', ')}`
+          : `${name}, ${desk.isError ? 'couldn’t load' : 'loading'}`
       }
       accessibilityRole="button"
       className={`gap-3 p-4 active:opacity-70 ${SURFACE}`}
@@ -122,7 +124,7 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
             {name}
           </Text>
           <Text className={`text-xs ${SUB}`} numberOfLines={1}>
-            {token.name}
+            {d ? `${token.name} · updated ${ago(d.at)}` : token.name}
           </Text>
         </View>
         <View className="items-end">

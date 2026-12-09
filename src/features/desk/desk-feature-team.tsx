@@ -120,7 +120,6 @@ export function useTeam(desk: Desk) {
   return {
     active: !!signedIn && signedIn === me,
     busy,
-    clear: () => setResult(null),
     giveUp,
     onMainnet,
     program,
@@ -184,7 +183,7 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
   const { mutedColor } = useTheme()
   const canBurn = desk.chain?.decimals != null && !!balance.data && balance.data.raw > 0n
   const switches = team.roles.filter((r) => r !== 'creator (CoinGecko)')
-  const open = (s: Sheet) => (team.clear(), setSheet(s))
+  const open = (s: Sheet) => setSheet(s)
   const close = () => setSheet(null)
   const title = {
     burn: `Burn ${desk.token.symbol}`,
@@ -194,22 +193,26 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
 
   return (
     <>
-      <View className="flex-row gap-2 border-t border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-black">
-        <View className="flex-1">
-          <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
-            <Button.Label>Buy back</Button.Label>
-          </Button>
+      <View className="gap-2 border-t border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-black">
+        {/* The outcome of a trade stays in view even if the sheet was closed while it ran. */}
+        {sheet ? null : <Status team={team} />}
+        <View className="flex-row gap-2">
+          <View className="flex-1">
+            <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
+              <Button.Label>Buy back</Button.Label>
+            </Button>
+          </View>
+          {canBurn ? (
+            <Button isDisabled={!!team.busy} onPress={() => open('burn')} variant="secondary">
+              <Button.Label>Burn</Button.Label>
+            </Button>
+          ) : null}
+          {switches.length ? (
+            <Button isDisabled={!!team.busy} onPress={() => open('giveup')} variant="secondary">
+              <Button.Label>Give up</Button.Label>
+            </Button>
+          ) : null}
         </View>
-        {canBurn ? (
-          <Button isDisabled={!!team.busy} onPress={() => open('burn')} variant="secondary">
-            <Button.Label>Burn</Button.Label>
-          </Button>
-        ) : null}
-        {switches.length ? (
-          <Button isDisabled={!!team.busy} onPress={() => open('giveup')} variant="secondary">
-            <Button.Label>Give up</Button.Label>
-          </Button>
-        ) : null}
       </View>
 
       <Modal animationType="slide" onRequestClose={close} statusBarTranslucent transparent visible={!!sheet}>
