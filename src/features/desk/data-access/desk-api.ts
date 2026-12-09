@@ -1,9 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 // Types come from the server's engine so the app and the API can't drift apart (type-only: erased at build).
 import type { DepthPoint, Flow, Gaps, Pool } from '../../../../server/src/engine'
+import type {
+  BuiltTx,
+  ProposeAction,
+  TeamVault,
+  VaultAction,
+  VaultLookup,
+  VaultProposal,
+} from '../../../../server/src/vault-types'
 
-export type { DepthPoint, Flow, Gaps, Pool }
+export type { BuiltTx, DepthPoint, Flow, Gaps, Pool, ProposeAction, TeamVault, VaultAction, VaultLookup, VaultProposal }
 
 // The app holds no keys: every CoinGecko, Jupiter and RPC call goes through our server.
 const API_URL = process.env.EXPO_PUBLIC_API_URL
@@ -27,6 +35,7 @@ export interface Desk {
     mintAuthority: string | null
     freezeAuthority: string | null
     extensions: string[]
+    supply?: string // raw units; absent from servers older than the vault release
   } | null
   team: string[]
   pools: Pool[] | null
@@ -49,11 +58,11 @@ class ServerError extends Error {
 }
 const retry = (failures: number, e: Error) => failures < 2 && !(e instanceof ServerError && e.status < 500)
 
-export async function get<T>(path: string): Promise<T> {
+export async function get<T>(path: string, init?: RequestInit): Promise<T> {
   if (!API_URL) throw new Error('EXPO_PUBLIC_API_URL is not set. Copy .env.example to .env.')
   let res: Response
   try {
-    res = await fetch(`${API_URL}${path}`)
+    res = await fetch(`${API_URL}${path}`, init)
   } catch {
     // The raw error names Java classes and our host; the reader only needs to know what to do.
     throw new Error('Can’t reach the Token Desk server. Check your internet connection, then pull down to try again.')
@@ -62,6 +71,10 @@ export async function get<T>(path: string): Promise<T> {
   if (!res.ok) throw new ServerError(body.error ?? `Server error ${res.status}`, res.status)
   return body as T
 }
+
+// The API builds the transaction; only the phone's wallet can sign it.
+export const post = <T>(path: string, body: unknown) =>
+  get<T>(path, { body: JSON.stringify(body), headers: { 'content-type': 'application/json' }, method: 'POST' })
 
 export function useDesk(mint: string) {
   return useQuery({
@@ -97,4 +110,23 @@ export function useDepth(mint: string) {
     retry,
     staleTime: 60_000,
   })
+}
+
+// The team's vault, if one holds this token or its switches. `wallet` adds the signed-in wallet to the search,
+// so a team finds its own vault even when no public source names it as the token's team.
+// `poll` is for an open desk, where votes from other phones should show up; home cards don't poll.
+export function useVault(mint: string, wallet?: string | null, { poll = false } = {}) {
+  const client = useQueryClient()
+  const key = ['vault', mint, wallet ?? null]
+  const path = `/api/vault?mint=${mint}${wallet ? `&wallet=${wallet}` : ''}`
+  const query = useQuery({
+    queryKey: key,
+    queryFn: () => get<VaultLookup>(path),
+    refetchInterval: poll ? 60_000 : false,
+    retry,
+    staleTime: 30_000,
+  })
+  // After this phone's own vault action: skip the server's short mint cache, so the change shows at once.
+  const refreshNow = async () => client.setQueryData(key, await get<VaultLookup>(`${path}&fresh=1`))
+  return Object.assign(query, { refreshNow })
 }

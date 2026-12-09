@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { address, getBase58Decoder, getBase64Encoder, getTransactionDecoder, type Instruction } from '@solana/kit'
+import { address, type Instruction } from '@solana/kit'
 import {
   AuthorityType,
   findAssociatedTokenPda,
@@ -22,6 +22,7 @@ import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
 import { confirmSignature } from '@/features/desk/util/confirm-signature'
 import { parseAmount } from '@/features/desk/util/parse-amount'
+import { signBuilt } from '@/features/desk/util/sign-built'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { createSignInPayload } from '@/features/wallet/util/create-sign-in-payload'
 import { createSignInSession } from '@/features/wallet/util/create-sign-in-session'
@@ -36,7 +37,7 @@ type Sheet = 'buyback' | 'burn' | 'giveup'
 export type Team = ReturnType<typeof useTeam>
 
 // Ask before anything that moves money or can't be undone; resolves false on Cancel.
-const confirm = (title: string, body: string, action: string) =>
+export const confirm = (title: string, body: string, action: string) =>
   new Promise<boolean>((resolve) =>
     Alert.alert(title, body, [
       { onPress: () => resolve(false), style: 'cancel', text: 'Cancel' },
@@ -287,7 +288,7 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
   )
 }
 
-function useBalance(desk: Desk, program: Program) {
+export function useBalance(desk: Desk, program: Program) {
   const wallet = useMobileWallet()
   const owner = wallet.account!.address
   const { token } = desk
@@ -345,14 +346,7 @@ function Buyback({ desk, disabled, run }: { desk: Desk; disabled: boolean; run: 
               'Buy',
             )
             if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
-            const tx = getTransactionDecoder().decode(getBase64Encoder().encode(q.transaction))
-            const { context } = await wallet.client.rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
-            const sig = getBase58Decoder().decode(await wallet.signAndSendTransaction(tx, context.slot))
-            await confirmSignature({
-              lastValidBlockHeight: BigInt(q.lastValidBlockHeight),
-              rpc: wallet.client.rpc,
-              signature: sig,
-            })
+            const sig = await signBuilt(wallet, q)
             return {
               ok: true,
               signature: sig,
@@ -439,7 +433,7 @@ function Burn({
   )
 }
 
-function KeysNote() {
+export function KeysNote() {
   const { isDark } = useTheme()
   return (
     <View className="flex-row items-start gap-2">
@@ -452,7 +446,7 @@ function KeysNote() {
   )
 }
 
-function Status({ team }: { team: Team }) {
+export function Status({ team }: { team: Team }) {
   const { busy, result } = team
   return (
     <>

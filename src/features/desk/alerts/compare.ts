@@ -12,6 +12,8 @@ export interface Snapshot {
   // For the brief, the desk's own 1% rule. null = prices couldn't be compared; undefined = saved by an older version.
   offCount?: number | null
   poolsCapped?: boolean // the pool list is CoinGecko's first page: "top 20", not all
+  // The team vault's newest proposals, already in words. undefined = not checked this time: never compared.
+  vault?: { index: string; status: string; text: string; readyAt: number | null }[]
   // undefined = the chain couldn't be read this time: never compared, never reported as a change
   mintAuthority?: string | null
   freezeAuthority?: string | null
@@ -61,6 +63,23 @@ export function compare(prev: Snapshot, next: Snapshot): string[] {
       `${opened.length === 1 ? 'A new pool opened' : `${opened.length} new pools opened`}: ${opened.map((p) => p.name).join(', ')}.`,
     )
 
+  // Team vault: a new proposal, an approval that starts the notice, and the end of it either way.
+  if (prev.vault && next.vault) {
+    const before = new Map(prev.vault.map((p) => [p.index, p]))
+    for (const p of next.vault) {
+      const was = before.get(p.index)
+      if (!was && (p.status === 'active' || p.status === 'approved')) out.push(`The team proposed: ${p.text}.`)
+      else if (was && was.status !== p.status) {
+        if (p.status === 'approved')
+          out.push(
+            `Approved: ${p.text}. It can run${p.readyAt ? ` from ${new Date(p.readyAt * 1000).toLocaleString('en-GB', { day: 'numeric', hour: '2-digit', minute: '2-digit', month: 'short' })}` : ' after the notice'}.`,
+          )
+        else if (p.status === 'executed') out.push(`Done: ${p.text}.`)
+        else if (p.status === 'rejected') out.push(`Stopped by the team: ${p.text}.`)
+      }
+    }
+  }
+
   const wasOff = new Set(prev.offPools.map((p) => p.address))
   for (const p of next.offPools.filter((x) => !wasOff.has(x.address)))
     out.push(
@@ -82,5 +101,7 @@ export function brief(prev: Snapshot | undefined, next: Snapshot): string {
   parts.push(next.liquidityUsd != null ? `${usd(next.liquidityUsd)} in ${pools}` : pools)
   const off = next.offCount
   parts.push(off == null ? 'prices not compared' : off ? `${off} off price` : 'all within 1% of the main pool')
+  const pending = next.vault?.filter((p) => p.status === 'active' || p.status === 'approved').length ?? 0
+  if (pending) parts.push(`${pending} team ${pending === 1 ? 'move' : 'moves'} pending`)
   return parts.join(' · ')
 }

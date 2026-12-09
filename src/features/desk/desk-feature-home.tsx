@@ -7,11 +7,13 @@ import { useRef, useState, type ComponentRef } from 'react'
 import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native'
 
 import { DeskAlertsCard } from '@/features/desk/alerts/desk-alerts-card'
-import { useDesk } from '@/features/desk/data-access/desk-api'
+import { useDesk, useVault } from '@/features/desk/data-access/desk-api'
+import { useNowSec } from '@/features/desk/desk-feature-vault'
 import { useWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { CoinGeckoLink, INK, Label, Signal, SUB, SURFACE, TokenLogo } from '@/features/desk/ui/desk-ui'
 import { byTone, deskFindings, poolMoney, tradeMix, type Finding } from '@/features/desk/ui/findings'
 import { ago, price, usd } from '@/features/desk/ui/format'
+import { vaultFindings } from '@/features/desk/ui/vault-format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 
@@ -51,8 +53,8 @@ export function DeskFeatureHome() {
         <View className="flex-row items-start gap-2">
           <Ionicons color={isDark ? '#34D399' : '#059669'} name="lock-closed" size={14} style={{ marginTop: 2 }} />
           <Text className={`flex-1 text-sm leading-5 ${SUB}`}>
-            No sign-up, no keys. Your wallet’s keys never leave Phantom, every action is approved by you there, and our
-            server only reads public market data.
+            No sign-up, no keys. Your wallet’s keys never leave Phantom and you approve every action there. Our server
+            reads public data and builds transactions for your wallet to check; it can’t sign or move anything.
           </Text>
         </View>
       </View>
@@ -104,10 +106,14 @@ export function DeskFeatureHome() {
 // A starred token at a glance: price, money in pools, and up to three signals, most urgent first.
 function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: Watched }) {
   const desk = useDesk(token.mint)
+  const vault = useVault(token.mint)
+  const now = useNowSec()
   const d = desk.data
   const { mutedColor } = useTheme()
+  // A planned team move outranks everything; "no vault" is left to the desk, or every card would say it.
+  const vaultSignals = d ? vaultFindings(vault.data, d, now).filter((f) => f.tone !== 'info') : []
   const signals: Finding[] = d
-    ? [...deskFindings(d), tradeMix(d)]
+    ? [...vaultSignals, ...deskFindings(d), tradeMix(d)]
         .filter((f): f is Finding => !!f?.label)
         .sort(byTone)
         .slice(0, 3)

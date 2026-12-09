@@ -3,7 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { Button } from 'heroui-native/button'
 import { Tabs } from 'heroui-native/tabs'
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BackHandler, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import {
@@ -11,12 +11,14 @@ import {
   useDepth,
   useDesk,
   useFlow,
+  useVault,
   type Desk,
   type DepthResult,
   type FlowResult,
 } from '@/features/desk/data-access/desk-api'
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
 import { DeskFeatureTeam, TeamActionBar, useTeam } from '@/features/desk/desk-feature-team'
+import { VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
 import {
   CoinGeckoLink,
   FindingRow,
@@ -111,7 +113,8 @@ export function DeskFeatureToken({ mint }: { mint: string }) {
       error={desk.isError ? desk.error.message : null}
       flow={flow}
       hasPools={pools.length > 0}
-      refresh={refresh}
+      refetch={() => Promise.all([desk.refetch(), flow.refetch(), depth.refetch()])}
+      refreshing={refreshing}
     />
   )
 }
@@ -123,17 +126,30 @@ function Loaded({
   error,
   flow,
   hasPools,
-  refresh,
+  refetch,
+  refreshing,
 }: {
   depth: Depth
   desk: Desk
   error: string | null
   flow: Flow
   hasPools: boolean
-  refresh: ReactElement<typeof RefreshControl>
+  refetch: () => Promise<unknown>
+  refreshing: boolean
 }) {
   const team = useTeam(desk)
+  const { isDark, tintColor } = useTheme()
+  // Signed in, the team's own wallet joins the vault search, so a team finds its vault before anyone names it.
+  const vault = useVault(desk.token.mint, team.active ? team.signedIn : null, { poll: true })
   const [segment, setSegment] = useState<Segment>('overview')
+  const refresh = (
+    <RefreshControl
+      colors={[tintColor]}
+      onRefresh={() => void Promise.all([refetch(), vault.refetch()])}
+      progressBackgroundColor={isDark ? '#262626' : '#FFFFFF'}
+      refreshing={refreshing || vault.isRefetching}
+    />
+  )
   // Views are tabs inside one screen: BACK steps out of a view to Overview before it leaves the desk.
   useFocusEffect(
     useCallback(() => {
@@ -174,7 +190,11 @@ function Loaded({
       >
         {error ? <Problem text={`Couldn’t refresh. ${error}`} /> : null}
         {segment === 'overview' ? (
-          <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
+          <>
+            {/* Who can move the team's tokens, and what they plan: the first thing a holder needs. */}
+            <VaultCard desk={desk} team={team} vault={vault} />
+            <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
+          </>
         ) : segment === 'pools' ? (
           <Pools desk={desk} />
         ) : segment === 'flow' ? (
@@ -184,6 +204,8 @@ function Loaded({
             <Panel title="Team mode">
               <DeskFeatureTeam desk={desk} team={team} />
             </Panel>
+            <VaultCard desk={desk} team={team} vault={vault} />
+            {team.active ? <VaultTeam desk={desk} team={team} vault={vault} /> : null}
             <Switches desk={desk} />
           </>
         )}

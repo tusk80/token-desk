@@ -5,9 +5,10 @@ import * as TaskManager from 'expo-task-manager'
 import { createMMKV } from 'react-native-mmkv'
 
 import { APP_STORAGE_ID } from '@/features/cluster/data-access/create-cluster-props'
-import { get, type Desk } from '@/features/desk/data-access/desk-api'
+import { get, type Desk, type VaultLookup } from '@/features/desk/data-access/desk-api'
 import { readWatchlist } from '@/features/desk/data-access/watchlist'
 import { poolMoney } from '@/features/desk/ui/findings'
+import { proposalText } from '@/features/desk/ui/vault-format'
 import { brief, compare, OFF_PRICE_PCT, type Snapshot } from './compare'
 
 // Checks the starred tokens in the background (Android WorkManager via expo-background-task).
@@ -20,7 +21,7 @@ const storage = createMMKV({ id: APP_STORAGE_ID })
 const snapKey = (mint: string) => `alerts:snap:${mint}`
 const BRIEF_KEY = 'alerts:brief-day'
 
-function snapshotOf(desk: Desk): Snapshot {
+function snapshotOf(desk: Desk, vault: VaultLookup | null): Snapshot {
   const money = poolMoney(desk.pools)
   const g = desk.gaps
   return {
@@ -34,6 +35,16 @@ function snapshotOf(desk: Desk): Snapshot {
       .map((x) => ({ address: x.address, name: x.name, gapPct: x.gapPct })),
     // Fewer than two active pools means nothing was compared: say so, never "all in line".
     offCount: g?.reference && g.compared >= 2 ? g.gaps.length : null,
+    vault: vault
+      ? vault.vaults.flatMap((v) =>
+          v.proposals.map((p) => ({
+            index: `${v.multisig}:${p.index}`,
+            readyAt: p.readyAt,
+            status: p.status,
+            text: proposalText(p, desk),
+          })),
+        )
+      : undefined,
     // No chain read this time: leave the switches unknown rather than "nobody".
     ...(desk.chain ? { mintAuthority: desk.chain.mintAuthority, freezeAuthority: desk.chain.freezeAuthority } : {}),
   }
@@ -63,7 +74,8 @@ export async function runChecks(now = new Date()): Promise<{ checked: number; al
     const desk = await get<Desk>(`/api/desk?mint=${w.mint}`).catch(() => null)
     if (!desk) continue
     checked++
-    const next = snapshotOf(desk)
+    const vault = await get<VaultLookup>(`/api/vault?mint=${w.mint}`).catch(() => null)
+    const next = snapshotOf(desk, vault)
     const saved = storage.getString(snapKey(w.mint))
     const prev: Snapshot | undefined = saved ? JSON.parse(saved) : undefined
     if (!prev) first++

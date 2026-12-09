@@ -1,0 +1,516 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { useMobileWallet } from '@wallet-ui/react-native-kit'
+import { Button } from 'heroui-native/button'
+import { Input } from 'heroui-native/input'
+import { useEffect, useState } from 'react'
+import { Linking, Pressable, Text, View } from 'react-native'
+
+import {
+  post,
+  type BuiltTx,
+  type Desk,
+  type ProposeAction,
+  type TeamVault,
+  type VaultLookup,
+  type VaultProposal,
+} from '@/features/desk/data-access/desk-api'
+import { confirm, KeysNote, Status, useBalance, type Team } from '@/features/desk/desk-feature-team'
+import { FindingRow, INK, Line, Loading, Muted, Panel, SUB } from '@/features/desk/ui/desk-ui'
+import { pct, short, usd } from '@/features/desk/ui/format'
+import {
+  amountText,
+  isOpen,
+  noticeText,
+  proposalText,
+  statusText,
+  vaultSummary,
+  vaultWeaknesses,
+} from '@/features/desk/ui/vault-format'
+import { parseAmount } from '@/features/desk/util/parse-amount'
+import { signBuilt } from '@/features/desk/util/sign-built'
+import { useTheme } from '@/features/shell/data-access/use-theme'
+
+type Vault = UseQueryResult<VaultLookup, Error> & { refreshNow: () => Promise<unknown> }
+
+// Seconds since 1970, refreshed twice a minute: enough for "can run in 3 h 12 min".
+export function useNowSec() {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
+  useEffect(() => {
+    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  return now
+}
+
+const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}`)
+const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim())
+
+// --- What every holder sees, on every desk ---
+
+export function VaultCard({ desk, team, vault }: { desk: Desk; team?: Team; vault: Vault }) {
+  const now = useNowSec()
+  const sym = desk.token.symbol || 'this token'
+  return (
+    <Panel title="Team vault">
+      {vault.isPending ? (
+        <Loading />
+      ) : !vault.data ? (
+        <FindingRow
+          finding={{ text: `Couldn’t check for a team vault: ${vault.error?.message ?? ''}`, tone: 'unknown' }}
+        />
+      ) : !vault.data.vaults.length ? (
+        <>
+          <Text className={`text-sm leading-5 ${INK}`}>
+            No team vault holds {sym} or its switches. Team tokens can move at any time, with no notice to holders.
+          </Text>
+          <Muted>
+            Token Desk looks for a Squads vault made by {sym}’s team wallets (
+            {vault.data.checked.map(short).join(', ') || 'none known'}).
+            {team?.active ? ' You can lock yours below.' : ''}
+          </Muted>
+        </>
+      ) : (
+        vault.data.vaults.map((v) => (
+          <OneVault desk={desk} key={v.multisig} now={now} team={team} v={v} vault={vault} />
+        ))
+      )}
+    </Panel>
+  )
+}
+
+function OneVault({ desk, now, team, v, vault }: { desk: Desk; now: number; team?: Team; v: TeamVault; vault: Vault }) {
+  const me = team?.active ? team.signedIn : null
+  const member = !!me && v.members.includes(me)
+  return (
+    <View className="gap-3">
+      <Text className={`text-base leading-6 ${INK}`}>{vaultSummary(v, desk)}.</Text>
+      {vaultWeaknesses(v).map((w) => (
+        <Line good={false} key={w} text={w.replace(/^./, (c) => c.toUpperCase())} />
+      ))}
+      {v.switches.mint ? (
+        <Line good text="It holds the mint switch: printing more needs the same approvals and notice" />
+      ) : null}
+      {v.switches.freeze ? (
+        <Line good text="It holds the freeze switch: freezing a holder needs the same approvals and notice" />
+      ) : null}
+      {v.proposals.length ? (
+        v.proposals.map((p) => (
+          <ProposalRow desk={desk} key={p.index} member={member} now={now} p={p} team={team} v={v} vault={vault} />
+        ))
+      ) : (
+        <Line good text="Nothing is planned: no move has been proposed" />
+      )}
+      <Muted>
+        Token Desk sees only what is in the vault: team tokens kept in other wallets can still move without notice.
+      </Muted>
+      <Pressable accessibilityRole="link" className="min-h-11 justify-center" onPress={() => solscan(v.vault)}>
+        <Text className={`text-xs ${SUB}`}>
+          Team wallets {v.members.map(short).join(', ')} · Squads v4 vault{' '}
+          <Text className="text-blue-600 underline dark:text-blue-400">{short(v.vault)}</Text>
+        </Text>
+      </Pressable>
+    </View>
+  )
+}
+
+function ProposalRow({
+  desk,
+  member,
+  now,
+  p,
+  team,
+  v,
+  vault,
+}: {
+  desk: Desk
+  member: boolean
+  now: number
+  p: VaultProposal
+  team?: Team
+  v: TeamVault
+  vault: Vault
+}) {
+  const wallet = useMobileWallet()
+  const { isDark, mutedColor } = useTheme()
+  const open = isOpen(p)
+  const me = team?.signedIn ?? ''
+  const voted = p.approvals.includes(me) || p.rejections.includes(me)
+  const canRun = p.status === 'approved' && (p.readyAt ?? Infinity) <= now
+  const moving = p.actions.some((a) => a.kind === 'move')
+  const sym = desk.token.symbol
+
+  const act = (what: 'approve' | 'reject' | 'execute') =>
+    team!.run(what, async () => {
+      const text = proposalText(p, desk)
+      const yes = await confirm(
+        what === 'execute' ? 'Run it now?' : what === 'approve' ? 'Approve this move?' : 'Reject this move?',
+        what === 'approve' && v.noticeSec
+          ? `${text}. If this is the last approval needed, the ${noticeText(v.noticeSec)} notice starts now and holders see the countdown.`
+          : `${text}.`,
+        what === 'execute' ? 'Run' : what === 'approve' ? 'Approve' : 'Reject',
+      )
+      if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
+      const body = { index: p.index, member: me, multisig: v.multisig, vote: what }
+      const built = await post<BuiltTx>(
+        `/api/vault/${what === 'execute' ? 'execute' : 'vote'}?mint=${desk.token.mint}`,
+        body,
+      )
+      const signature = await signBuilt(wallet, built)
+      void vault.refreshNow()
+      return {
+        ok: true,
+        signature,
+        text: what === 'execute' ? 'Done: it ran.' : what === 'approve' ? 'Approved.' : 'Rejected.',
+      }
+    })
+
+  return (
+    <View className="gap-2 rounded-xl bg-white p-3 dark:bg-neutral-800">
+      <View className="flex-row items-start gap-2">
+        <Ionicons
+          color={open ? (isDark ? '#FBBF24' : '#B45309') : mutedColor}
+          name={open ? 'time-outline' : p.status === 'executed' ? 'checkmark-done' : 'close-circle-outline'}
+          size={18}
+        />
+        <View className="flex-1 gap-0.5">
+          <Text className={`text-sm font-semibold leading-5 ${INK}`}>{proposalText(p, desk)}</Text>
+          <Text className={`text-xs leading-4 ${SUB}`}>{statusText(p, v, now)}</Text>
+          {open && moving ? (
+            <Text className={`text-xs leading-4 ${SUB}`}>
+              {p.impact?.costPct != null
+                ? `Selling it all at once would cost about ${pct(p.impact.costPct)} of its ${usd(p.impact.usd)} value.`
+                : `Couldn’t check what selling it would cost${p.impact?.usd == null ? `: no market price for ${sym} yet` : ''}.`}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {member && open && team?.onMainnet ? (
+        <View className="flex-row gap-2">
+          {p.status === 'active' && !voted ? (
+            <>
+              <View className="flex-1">
+                <Button isDisabled={!!team.busy} onPress={() => act('approve')} size="sm">
+                  <Button.Label>Approve</Button.Label>
+                </Button>
+              </View>
+              <View className="flex-1">
+                <Button isDisabled={!!team.busy} onPress={() => act('reject')} size="sm" variant="secondary">
+                  <Button.Label>Reject</Button.Label>
+                </Button>
+              </View>
+            </>
+          ) : null}
+          {canRun ? (
+            <View className="flex-1">
+              <Button isDisabled={!!team.busy} onPress={() => act('execute')} size="sm">
+                <Button.Label>Run it</Button.Label>
+              </Button>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+// --- The team's side, on the Team tab once signed in ---
+
+export function VaultTeam({ desk, team, vault }: { desk: Desk; team: Team; vault: Vault }) {
+  const me = team.signedIn!
+  // A wallet has one vault for good: any lock adds to it under its existing rules.
+  const mine = vault.data?.own ?? undefined
+  const memberOf =
+    vault.data?.vaults.find((v) => v.members.includes(me)) ?? (mine?.members.includes(me) ? mine : undefined)
+  if (!team.onMainnet || !vault.data) return null
+  return (
+    <>
+      {memberOf ? <ProposeForm desk={desk} team={team} v={memberOf} vault={vault} /> : null}
+      <LockForm desk={desk} existing={mine} team={team} vault={vault} />
+    </>
+  )
+}
+
+const NOTICES: [number, string][] = [
+  [600, '10 min (test run)'],
+  [3600, '1 hour'],
+  [86_400, '24 hours'],
+  [7 * 86_400, '7 days'],
+]
+
+function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      className={
+        on
+          ? 'min-h-11 justify-center rounded-full bg-blue-600 px-4 dark:bg-blue-500'
+          : 'min-h-11 justify-center rounded-full bg-white px-4 dark:bg-neutral-800'
+      }
+      onPress={onPress}
+    >
+      <Text className={on ? 'text-sm font-semibold text-white' : `text-sm ${INK}`}>{label}</Text>
+    </Pressable>
+  )
+}
+
+function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: TeamVault; team: Team; vault: Vault }) {
+  const wallet = useMobileWallet()
+  const balance = useBalance(desk, team.program)
+  const me = team.signedIn!
+  const [others, setOthers] = useState<string[]>([])
+  const [draft, setDraft] = useState('')
+  const [threshold, setThreshold] = useState(2)
+  const [notice, setNotice] = useState(86_400)
+  const [amount, setAmount] = useState('')
+  const [lockMint, setLockMint] = useState(false)
+  const [lockFreeze, setLockFreeze] = useState(false)
+  const dec = desk.chain?.decimals ?? 0
+  const sym = desk.token.symbol || 'tokens'
+  const members = [me, ...others]
+  const need = Math.min(threshold, members.length)
+  const holdsMint = desk.chain?.mintAuthority === me
+  const holdsFreeze = desk.chain?.freezeAuthority === me
+  const raw = amount.trim() ? parseAmount(amount, dec) : 0n
+  const tooMuch = raw != null && balance.data != null && raw > balance.data.raw
+  const valid = raw != null && !tooMuch && (raw > 0n || lockMint || lockFreeze)
+
+  // A vault can't hold anything of this token without tokens or switches to put in.
+  if (!holdsMint && !holdsFreeze && balance.data?.raw === 0n) return null
+
+  const addMember = () => {
+    const a = draft.trim()
+    if (isAddress(a) && !members.includes(a) && members.length < 5) setOthers([...others, a])
+    setDraft('')
+  }
+
+  const lock = () =>
+    team.run('lock', async () => {
+      const what = [
+        raw && raw > 0n ? `${amountText(raw, dec)} ${sym}` : null,
+        lockMint ? 'the mint switch' : null,
+        lockFreeze ? 'the freeze switch' : null,
+      ]
+        .filter(Boolean)
+        .join(' and ')
+      const rules = existing
+        ? `the vault’s rules: ${existing.threshold} of ${existing.members.length} wallets and ${noticeText(existing.noticeSec)} of notice`
+        : `${need} of ${members.length} wallets and ${noticeText(notice)} of public notice`
+      const yes = await confirm(
+        existing ? 'Add to the team vault?' : 'Lock in a team vault?',
+        `${what} go${what.includes(' and ') ? '' : 'es'} into a Squads vault. Moving ${what.includes(' and ') ? 'them' : 'it'} out needs ${rules}. You can’t take it back alone.`,
+        'Lock',
+      )
+      if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
+      const built = await post<BuiltTx>(`/api/vault/lock?mint=${desk.token.mint}`, {
+        amount: (raw ?? 0n).toString(),
+        creator: me,
+        switches: { freeze: lockFreeze, mint: lockMint },
+        // Rules only for a new vault: an existing one keeps its own, and the API refuses a mismatch.
+        ...(existing ? {} : { members, noticeSec: notice, threshold: need }),
+      })
+      const signature = await signBuilt(wallet, built)
+      setAmount('')
+      void balance.refetch()
+      void vault.refreshNow()
+      return { ok: true, signature, text: `Locked. Every holder now sees the vault on ${sym}’s desk.` }
+    })
+
+  return (
+    <Panel title={existing ? 'Add to your team vault' : 'Lock your team tokens'}>
+      {!existing ? (
+        <>
+          <Text className={`text-sm leading-5 ${INK}`}>
+            Put your {sym} and switches in a Squads vault. After that they move only when enough team wallets approve,
+            and only after a public notice that every holder sees with a countdown.
+          </Text>
+          <Text className={`text-xs font-semibold ${SUB}`}>Team wallets</Text>
+          {members.map((m) => (
+            <View className="flex-row items-center gap-2" key={m}>
+              <Text className={`flex-1 font-mono text-sm ${INK}`}>
+                {short(m)}
+                {m === me ? ' (you)' : ''}
+              </Text>
+              {m !== me ? (
+                <Pressable
+                  accessibilityLabel={`Remove ${short(m)}`}
+                  accessibilityRole="button"
+                  className="h-11 w-11 items-center justify-center"
+                  onPress={() => setOthers(others.filter((o) => o !== m))}
+                >
+                  <Ionicons color="#A3A3A3" name="close" size={18} />
+                </Pressable>
+              ) : null}
+            </View>
+          ))}
+          {members.length < 5 ? (
+            <View className="flex-row items-center gap-2">
+              <View className="flex-1">
+                <Input
+                  accessibilityLabel="Another team wallet address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  onChangeText={setDraft}
+                  onSubmitEditing={addMember}
+                  placeholder="Paste a teammate’s wallet"
+                  value={draft}
+                />
+              </View>
+              <Button isDisabled={!isAddress(draft)} onPress={addMember} size="sm" variant="secondary">
+                <Button.Label>Add</Button.Label>
+              </Button>
+            </View>
+          ) : null}
+          <Text className={`text-xs font-semibold ${SUB}`}>Approvals needed to move anything</Text>
+          <View className="flex-row flex-wrap gap-2">
+            {members.map((_, i) => (
+              <Chip
+                key={i}
+                label={`${i + 1} of ${members.length}`}
+                on={need === i + 1}
+                onPress={() => setThreshold(i + 1)}
+              />
+            ))}
+          </View>
+          <Text className={`text-xs font-semibold ${SUB}`}>Public notice before it runs</Text>
+          <View className="flex-row flex-wrap gap-2">
+            {NOTICES.map(([sec, label]) => (
+              <Chip key={sec} label={label} on={notice === sec} onPress={() => setNotice(sec)} />
+            ))}
+          </View>
+          {need === 1 ? (
+            <Text className="text-xs leading-4 text-amber-700 dark:text-amber-400">
+              With 1 approval, any one wallet can move everything after the notice. Holders will see that.
+            </Text>
+          ) : null}
+        </>
+      ) : null}
+      <Text className={`text-xs font-semibold ${SUB}`}>
+        {sym} to lock{balance.data ? ` (you hold ${balance.data.ui})` : ''}
+      </Text>
+      <View className="flex-row items-center gap-2">
+        <View className="flex-1">
+          <Input
+            accessibilityLabel={`Amount of ${sym} to lock`}
+            keyboardType="decimal-pad"
+            onChangeText={setAmount}
+            placeholder="0"
+            value={amount}
+          />
+        </View>
+        {balance.data && balance.data.raw > 0n ? (
+          <Button onPress={() => setAmount(balance.data!.ui)} size="sm" variant="secondary">
+            <Button.Label>All</Button.Label>
+          </Button>
+        ) : null}
+      </View>
+      {tooMuch ? <Text className="text-xs text-red-600 dark:text-red-400">That’s more than you hold.</Text> : null}
+      {holdsMint ? (
+        <Chip label="Also lock the mint switch" on={lockMint} onPress={() => setLockMint(!lockMint)} />
+      ) : null}
+      {holdsFreeze ? (
+        <Chip label="Also lock the freeze switch" on={lockFreeze} onPress={() => setLockFreeze(!lockFreeze)} />
+      ) : null}
+      <Button isDisabled={!!team.busy || !valid} onPress={lock}>
+        <Button.Label>{existing ? 'Add to the vault' : 'Lock in a team vault'}</Button.Label>
+      </Button>
+      <KeysNote />
+      <Status team={team} />
+    </Panel>
+  )
+}
+
+type Kind = 'move' | 'burn' | 'mint' | 'giveUpMint' | 'giveUpFreeze'
+
+function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: TeamVault; vault: Vault }) {
+  const wallet = useMobileWallet()
+  const me = team.signedIn!
+  const [kind, setKind] = useState<Kind>('move')
+  const [amount, setAmount] = useState('')
+  const [to, setTo] = useState(me)
+  const dec = desk.chain?.decimals ?? 0
+  const sym = desk.token.symbol || 'tokens'
+  const raw = parseAmount(amount, dec)
+  const needsAmount = kind === 'move' || kind === 'burn' || kind === 'mint'
+  const needsTo = kind === 'move' || kind === 'mint'
+  const overVault = (kind === 'move' || kind === 'burn') && raw != null && raw > BigInt(v.holds)
+  const valid = (!needsAmount || (raw != null && raw > 0n && !overVault)) && (!needsTo || isAddress(to))
+  const kinds: [Kind, string][] = [
+    ['move', 'Move tokens'],
+    ['burn', 'Burn'],
+    ...(v.switches.mint ? ([['mint', 'Print more']] as [Kind, string][]) : []),
+    ...(v.switches.mint ? ([['giveUpMint', 'Give up mint switch']] as [Kind, string][]) : []),
+    ...(v.switches.freeze ? ([['giveUpFreeze', 'Give up freeze switch']] as [Kind, string][]) : []),
+  ]
+
+  const propose = () =>
+    team.run('propose', async () => {
+      const action: ProposeAction =
+        kind === 'giveUpMint'
+          ? { kind: 'giveUp', which: 'mint' }
+          : kind === 'giveUpFreeze'
+            ? { kind: 'giveUp', which: 'freeze' }
+            : kind === 'burn'
+              ? { amount: raw!.toString(), kind: 'burn' }
+              : { amount: raw!.toString(), kind, to: to.trim() }
+      const yes = await confirm(
+        'Propose this to the team?',
+        `It shows on ${sym}’s desk for every holder right away. It runs only after ${v.threshold} of ${v.members.length} team wallets approve (yours counts now) and ${noticeText(v.noticeSec)} of notice.`,
+        'Propose',
+      )
+      if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
+      const built = await post<BuiltTx>(`/api/vault/propose?mint=${desk.token.mint}`, {
+        action,
+        creator: me,
+        multisig: v.multisig,
+      })
+      const signature = await signBuilt(wallet, built)
+      setAmount('')
+      void vault.refreshNow()
+      return { ok: true, signature, text: 'Proposed, with your approval. Holders see it now.' }
+    })
+
+  return (
+    <Panel title="Propose a move">
+      <View className="flex-row flex-wrap gap-2">
+        {kinds.map(([k, label]) => (
+          <Chip key={k} label={label} on={kind === k} onPress={() => setKind(k)} />
+        ))}
+      </View>
+      {needsAmount ? (
+        <>
+          <Text className={`text-xs font-semibold ${SUB}`}>
+            {kind === 'mint' ? `New ${sym} to print` : `${sym} (the vault holds ${amountText(v.holds, dec)})`}
+          </Text>
+          <Input
+            accessibilityLabel={`Amount of ${sym}`}
+            keyboardType="decimal-pad"
+            onChangeText={setAmount}
+            placeholder="0"
+            value={amount}
+          />
+          {overVault ? (
+            <Text className="text-xs text-red-600 dark:text-red-400">The vault doesn’t hold that much.</Text>
+          ) : null}
+        </>
+      ) : null}
+      {needsTo ? (
+        <>
+          <Text className={`text-xs font-semibold ${SUB}`}>To wallet</Text>
+          <Input
+            accessibilityLabel="Receiving wallet address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setTo}
+            value={to}
+          />
+        </>
+      ) : null}
+      <Button isDisabled={!!team.busy || !valid} onPress={propose}>
+        <Button.Label>Propose</Button.Label>
+      </Button>
+      <Status team={team} />
+    </Panel>
+  )
+}
