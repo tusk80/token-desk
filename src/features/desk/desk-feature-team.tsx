@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { address, getBase58Decoder, getBase64Encoder, getTransactionDecoder, type Instruction } from '@solana/kit'
 import {
   AuthorityType,
@@ -158,6 +159,13 @@ export function DeskFeatureTeam({ desk }: { desk: Desk }) {
             )}
           </>
         )}
+        <View className="flex-row items-start gap-2">
+          <Ionicons color="#10B981" name="lock-closed" size={14} />
+          <Text className="flex-1 text-xs leading-4 text-neutral-500">
+            Your keys stay in your wallet. Token Desk can’t sign or move anything: your wallet shows you every
+            transaction before you approve it.
+          </Text>
+        </View>
         {busy && busy !== 'signin' ? (
           <Text className="text-sm text-neutral-500">Waiting for your wallet and the chain…</Text>
         ) : null}

@@ -41,6 +41,15 @@ export function DeskFeatureHome() {
         </Text>
       </View>
 
+      {/* Said up front: the first question a team asks is whether this app touches their keys. */}
+      <View className="flex-row items-start gap-2 rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950">
+        <Ionicons color="#10B981" name="lock-closed" size={18} />
+        <Text className="flex-1 text-sm leading-5 text-emerald-900 dark:text-emerald-100">
+          No sign-up, no keys. Your wallet’s keys never leave Phantom, every action is approved by you there, and our
+          server only reads public market data.
+        </Text>
+      </View>
+
       <Card className="w-full gap-3 p-4">
         <Card.Body className="gap-3">
           <Input
