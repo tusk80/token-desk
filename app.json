@@ -52,6 +52,17 @@
     "web": {
       "favicon": "./assets/images/favicon.png",
       "output": "static"
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "78a2c779-8922-4996-a806-4e8ec7dac9b9"
+      }
+    },
+    "owner": "tusk80"
   }
 }

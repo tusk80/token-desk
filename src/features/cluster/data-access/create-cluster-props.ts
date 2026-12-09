@@ -2,7 +2,8 @@ import { createMMKV } from 'react-native-mmkv'
 import { createClusterStore, type ClusterStore } from '@/features/cluster/data-access/cluster-store'
 import { createMmkvCache } from '@/features/cluster/data-access/mmkv-cache'
 
-export const APP_CLUSTER_STORAGE_KEY = 'wallet-ui:cluster'
+// v2: forget a saved mainnet URL from before the RPC moved behind our server.
+export const APP_CLUSTER_STORAGE_KEY = 'wallet-ui:cluster:v2'
 export const APP_STORAGE_ID = 'token-desk'
 
 const storage = createMMKV({ id: APP_STORAGE_ID })

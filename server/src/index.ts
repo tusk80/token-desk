@@ -213,6 +213,32 @@ async function buyback(env: Env, mint: string, wallet: string, lamports: bigint)
   };
 }
 
+// The phone's Solana calls go through here, so it only needs our one domain: some phone networks
+// can't resolve public RPC hosts (seen on a real device), and a keyed RPC would stay server-side.
+// Read-only methods only: the wallet itself sends transactions, so this can't relay anything.
+const RPC_METHODS = new Set([
+  "getAccountInfo",
+  "getBalance",
+  "getBlockHeight",
+  "getFeeForMessage",
+  "getLatestBlockhash",
+  "getMinimumBalanceForRentExemption",
+  "getMultipleAccounts",
+  "getSignatureStatuses",
+  "getSignaturesForAddress",
+  "getSlot",
+]);
+
+async function rpcProxy(req: Request, env: Env): Promise<Response> {
+  const body: any = await req.json().catch(() => null);
+  const calls = Array.isArray(body) ? body : [body];
+  if (calls.length === 0 || calls.length > 10 || !calls.every((c) => c && RPC_METHODS.has(c.method))) {
+    return json({ jsonrpc: "2.0", id: Array.isArray(body) ? null : (body?.id ?? null), error: { code: -32601, message: "Method not available on the Token Desk RPC proxy" } }, 400);
+  }
+  const res = await rpcPost(env, JSON.stringify(body));
+  return new Response(res.text, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -223,6 +249,7 @@ const json = (body: unknown, status = 200) =>
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname === "/rpc" && req.method === "POST") return rpcProxy(req, env);
     const mint = url.searchParams.get("mint");
     if (!url.pathname.startsWith("/api/")) return json({ name: "Token Desk API", data: "CoinGecko API, Solana, Jupiter" });
     if (!isAddress(mint)) return json({ error: "That isn't a Solana token address." }, 400);

@@ -57,7 +57,10 @@ export const DEFAULT_CLUSTERS = [
   {
     id: 'solana:mainnet' as SolanaClusterId,
     label: 'Mainnet',
-    url: 'https://solana-rpc.publicnode.com',
+    // Through our server: one domain for the phone to reach (some networks can't resolve public RPC hosts).
+    url: process.env.EXPO_PUBLIC_API_URL
+      ? `${process.env.EXPO_PUBLIC_API_URL}/rpc`
+      : 'https://solana-rpc.publicnode.com',
   },
 ] as const satisfies readonly Omit<AppCluster, 'isEnabled'>[]
 

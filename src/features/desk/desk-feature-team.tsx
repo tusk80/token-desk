@@ -62,7 +62,7 @@ export function DeskFeatureTeam({ desk }: { desk: Desk }) {
     try {
       setResult(await fn())
     } catch (e) {
-      setResult({ ok: false, text: formatError(e) })
+      setResult({ ok: false, text: formatError(e), signature: (e as { signature?: string }).signature })
     } finally {
       setBusy(null)
     }
