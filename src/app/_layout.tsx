@@ -30,8 +30,19 @@ function AppTabs() {
         },
       }}
     >
+      {/* "/" only redirects to the desk; it isn't a tab of its own. */}
+      <Tabs.Screen name="index" options={{ href: null }} />
       <Tabs.Screen
-        name="(wallet)"
+        name="desk"
+        options={{
+          tabBarIcon: ({ color, focused, size }) => (
+            <Ionicons color={color as string} name={focused ? 'pulse' : 'pulse-outline'} size={size} />
+          ),
+          title: 'Desk',
+        }}
+      />
+      <Tabs.Screen
+        name="wallet"
         options={{
           tabBarIcon: ({ color, focused, size }) => (
             <Ionicons color={color as string} name={focused ? 'wallet' : 'wallet-outline'} size={size} />
