@@ -42,7 +42,10 @@ export const DEFAULT_CLUSTERS = [
   {
     id: 'solana:devnet' as SolanaClusterId,
     label: 'Devnet',
-    url: 'https://api.devnet.solana.com',
+    url:
+      process.env.EXPO_PUBLIC_CLUSTER === 'devnet' && process.env.EXPO_PUBLIC_API_URL
+        ? `${process.env.EXPO_PUBLIC_API_URL}/rpc`
+        : 'https://api.devnet.solana.com',
   },
   {
     id: 'solana:testnet' as SolanaClusterId,
@@ -58,9 +61,10 @@ export const DEFAULT_CLUSTERS = [
     id: 'solana:mainnet' as SolanaClusterId,
     label: 'Mainnet',
     // Through our server: one domain for the phone to reach (some networks can't resolve public RPC hosts).
-    url: process.env.EXPO_PUBLIC_API_URL
-      ? `${process.env.EXPO_PUBLIC_API_URL}/rpc`
-      : 'https://solana-rpc.publicnode.com',
+    url:
+      process.env.EXPO_PUBLIC_API_URL && process.env.EXPO_PUBLIC_CLUSTER !== 'devnet'
+        ? `${process.env.EXPO_PUBLIC_API_URL}/rpc`
+        : 'https://solana-rpc.publicnode.com',
   },
 ] as const satisfies readonly Omit<AppCluster, 'isEnabled'>[]
 

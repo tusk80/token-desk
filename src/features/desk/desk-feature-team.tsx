@@ -17,7 +17,7 @@ import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
-import type { Desk } from '@/features/desk/data-access/desk-api'
+import { API_CLUSTER, type Desk } from '@/features/desk/data-access/desk-api'
 import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
 import { confirmSignature } from '@/features/desk/util/confirm-signature'
@@ -55,7 +55,8 @@ export function useTeam(desk: Desk) {
   const [result, setResult] = useState<Result | null>(null)
   const { token, chain: mint } = desk
   const me = account?.address
-  const onMainnet = cluster.id === 'solana:mainnet'
+  // Actions only on the network the API reads: a mainnet token's switches can't be used from devnet.
+  const onApiCluster = cluster.id === API_CLUSTER
 
   const roles = me
     ? [
@@ -122,7 +123,7 @@ export function useTeam(desk: Desk) {
     active: !!signedIn && signedIn === me,
     busy,
     giveUp,
-    onMainnet,
+    onApiCluster,
     program,
     result,
     roles,
@@ -155,9 +156,9 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
               ? `Signed in as ${short(team.signedIn!)}: you hold the ${team.roles.join(' and the ')}.`
               : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
           </Text>
-          {!team.onMainnet ? (
+          {!team.onApiCluster ? (
             <Text className="text-sm text-amber-700 dark:text-amber-400">
-              Switch to Mainnet in Settings: this token lives there.
+              Switch to {API_CLUSTER === 'solana:devnet' ? 'Devnet' : 'Mainnet'} in Settings: this token lives there.
             </Text>
           ) : (
             <Text className={`text-sm leading-5 ${SUB}`}>
@@ -174,7 +175,7 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
 
 // Shown under every view once the team is signed in on mainnet.
 export function TeamActionBar({ desk, team }: { desk: Desk; team: Team }) {
-  return team.active && team.onMainnet ? <ActionBar desk={desk} team={team} /> : null
+  return team.active && team.onApiCluster ? <ActionBar desk={desk} team={team} /> : null
 }
 
 function ActionBar({ desk, team }: { desk: Desk; team: Team }) {

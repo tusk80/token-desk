@@ -28,6 +28,8 @@ export type {
 
 // The app holds no keys: every CoinGecko, Jupiter and RPC call goes through our server.
 const API_URL = process.env.EXPO_PUBLIC_API_URL
+// The network that server serves: mainnet, or devnet for the test copy (EXPO_PUBLIC_CLUSTER=devnet).
+export const API_CLUSTER = process.env.EXPO_PUBLIC_CLUSTER === 'devnet' ? 'solana:devnet' : 'solana:mainnet'
 
 export interface Desk {
   token: {

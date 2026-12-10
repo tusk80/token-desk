@@ -8,6 +8,7 @@ import * as multisig from "@sqds/multisig";
 import {
   MINT_SIZE,
   TOKEN_PROGRAM_ID,
+  TOKEN_2022_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
   createInitializeMint2Instruction,
   createMintToCheckedInstruction,
@@ -18,6 +19,7 @@ import {
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { getTransactionDecoder } from "@solana/kit";
 import { FailedTransactionMetadata, LiteSVM } from "litesvm";
+import { DEMO, demoTokenInstructions, demoTokenSize } from "./demo-token.ts";
 import {
   InputError,
   buildExecute,
@@ -233,6 +235,54 @@ console.log("5. A rules change made elsewhere (Squads' own app) is read, not a c
   assert.deepEqual(p.actions, [{ kind: "rules", change: "notice", value: "0" }]);
   assert.equal(p.status, "active");
   console.log("  holder sees:", p.actions[0], p.status);
+}
+
+console.log("6. A Token-2022 token with its name on chain (the devnet demo token): lock and move");
+{
+  const D = Keypair.generate(); // the demo token's owner: a fresh wallet, so a fresh vault
+  svm.airdrop(D.publicKey.toBase58() as any, 10_000_000_000n as any);
+  const m = Keypair.generate();
+  const lamports = Number(svm.minimumBalanceForRentExemption(BigInt(demoTokenSize(m.publicKey).total)));
+  const create = new TransactionMessage({
+    payerKey: A.publicKey,
+    recentBlockhash: blockhash(),
+    instructions: demoTokenInstructions({ payer: A.publicKey, owner: D.publicKey, mint: m.publicKey, lamports }),
+  }).compileToV0Message();
+  send("create the demo token for D", new VersionedTransaction(create), [A, m]);
+  const t22 = (): Token => {
+    const s = unpackMint(m.publicKey, info(m.publicKey)!, TOKEN_2022_PROGRAM_ID);
+    return { mint: m.publicKey.toBase58(), program: "token-2022", decimals: DEMO.decimals, supply: s.supply, mintAuthority: s.mintAuthority?.toBase58() ?? null, freezeAuthority: s.freezeAuthority?.toBase58() ?? null };
+  };
+  const bal = (o: PublicKey) => {
+    const a = getAssociatedTokenAddressSync(m.publicKey, o, true, TOKEN_2022_PROGRAM_ID);
+    const i = info(a);
+    return i ? unpackAccount(a, i, TOKEN_2022_PROGRAM_ID).amount : 0n;
+  };
+  assert.equal(bal(D.publicKey), DEMO.supply);
+  assert.equal(t22().mintAuthority, D.publicKey.toBase58());
+  assert.equal(t22().freezeAuthority, D.publicKey.toBase58());
+  const v = vaultOf(D.publicKey);
+  const half = DEMO.supply / 2n;
+  send(
+    "D locks half the supply and both switches",
+    buildLock({ creator: D.publicKey, rules: { members: [D.publicKey, B.publicKey], threshold: 2, noticeSec: 300 }, amount: half, switches: { mint: true, freeze: true } }, t22(), {
+      existing: null,
+      treasury,
+      blockhash: blockhash(),
+    }).transaction,
+    [D],
+  );
+  assert.equal(bal(v.vault), half);
+  assert.equal(t22().mintAuthority, v.vault.toBase58());
+  const dms = () => decodeMultisig(info(v.multisigPda)!.data);
+  const p = buildPropose({ creator: D.publicKey, multisig: v.multisigPda, action: { kind: "move", amount: (half / 10n).toString(), to: buyer.publicKey.toBase58() } }, t22(), { multisig: dms(), blockhash: blockhash() });
+  send("propose + approve (D)", p.transaction, [D]);
+  send("approve (B)", buildVote({ member: B.publicKey, multisig: v.multisigPda, index: BigInt(p.index), vote: "approve" }, { multisig: dms(), blockhash: blockhash() }).transaction, [B]);
+  const run = async () => (await buildExecute({ member: B.publicKey, multisig: v.multisigPda, index: BigInt(p.index) }, { multisig: dms(), blockhash: blockhash(), read })).transaction;
+  send("execute before the 5-minute notice", await run(), [B], /TimeLockNotReleased/);
+  warp(301);
+  send("execute after it", await run(), [B]);
+  assert.equal(bal(buyer.publicKey), half / 10n);
 }
 
 console.log("\nALL VAULT CHECKS PASSED");

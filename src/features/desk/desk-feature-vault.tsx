@@ -319,7 +319,7 @@ function ProposalRow({
           ) : null}
         </View>
       </View>
-      {member && open && team?.onMainnet ? (
+      {member && open && team?.onApiCluster ? (
         <View className="flex-row gap-2">
           {p.status === 'active' && !voted ? (
             <>
@@ -356,7 +356,7 @@ export function VaultTeam({ desk, team, vault }: { desk: Desk; team: Team; vault
   const mine = vault.data?.own ?? undefined
   const memberOf =
     vault.data?.vaults.find((v) => v.members.includes(me)) ?? (mine?.members.includes(me) ? mine : undefined)
-  if (!team.onMainnet || !vault.data) return null
+  if (!team.onApiCluster || !vault.data) return null
   return (
     <>
       {memberOf ? <ProposeForm desk={desk} team={team} v={memberOf} vault={vault} /> : null}

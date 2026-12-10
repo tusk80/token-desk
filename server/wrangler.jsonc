@@ -9,5 +9,13 @@
   "vars": {
     "CG_PLAN": "demo",
     "JUP_API": "https://lite-api.jup.ag/swap/v1"
+  },
+  "env": {
+    // A devnet copy for trying team vaults with free test tokens: npx wrangler deploy --env devnet.
+    // Its own secret: npx wrangler secret put SOLANA_RPC_URL --env devnet (a devnet RPC URL).
+    "devnet": {
+      "name": "token-desk-devnet",
+      "vars": { "CLUSTER": "devnet", "CG_PLAN": "demo", "JUP_API": "https://lite-api.jup.ag/swap/v1" }
+    }
   }
 }

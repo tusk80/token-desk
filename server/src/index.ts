@@ -38,7 +38,13 @@ interface Env {
   CG_PLAN?: string;
   SOLANA_RPC_URL?: string; // secret when keyed (Helius); unset = public node
   JUP_API: string;
+  CLUSTER?: string; // "devnet" for the test copy (wrangler env devnet); unset = mainnet
 }
+
+// The devnet copy runs the same code for trying vaults with free test tokens. CoinGecko and Jupiter have no
+// devnet market, so it skips them and says so rather than reporting busy sources.
+const onDevnet = (env: Env) => env.CLUSTER === "devnet";
+const DEVNET_RPC = "https://api.devnet.solana.com";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const isAddress = (s: string | null): s is string => !!s && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
@@ -61,6 +67,7 @@ async function cached<T>(key: string, ttlMs: number, make: () => Promise<T>): Pr
 
 function cg<T>(env: Env, path: string): Promise<T> {
   const pro = env.CG_PLAN === "pro";
+  if (onDevnet(env)) return Promise.reject(new UpstreamError(404, "CoinGecko has no devnet data"));
   return cached(path, 60_000, async () => {
     const res = await fetch(`https://${pro ? "pro-api" : "api"}.coingecko.com/api/v3${path}`, {
       headers: { [pro ? "x-cg-pro-api-key" : "x-cg-demo-api-key"]: env.CG_API_KEY, accept: "application/json" },
@@ -110,7 +117,7 @@ export function redact(env: Env, message: string): string {
 
 async function rpcPost(env: Env, body: string): Promise<{ status: number; text: string }> {
   for (let attempt = 0; ; attempt++) {
-    const url = attempt === 1 ? FALLBACK_RPC : keyedRpc(env) || PUBLIC_RPC;
+    const url = onDevnet(env) ? keyedRpc(env) || DEVNET_RPC : attempt === 1 ? FALLBACK_RPC : keyedRpc(env) || PUBLIC_RPC;
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
     const text = await res.text();
     // Any refusal (429, 403/413 from the fallback, a -32005 body) moves on to the next try.
@@ -268,6 +275,7 @@ async function jupQuote(env: Env, input: string, output: string, amount: bigint)
 
 async function depth(env: Env, mint: string) {
   if (mint === USDC) return { points: [], note: "USDC is the yardstick, so its depth isn't measured." };
+  if (onDevnet(env)) return { points: [], note: "Devnet has no market, so trade costs can't be quoted." };
   const [token, chain] = await Promise.all([cg<any>(env, `/onchain/networks/solana/tokens/${mint}`), readMint(env, mint)]);
   const price = num(token?.data?.attributes?.price_usd);
   if (!price || !chain) throw new UpstreamError(502, "no price or decimals");
@@ -475,7 +483,7 @@ async function searchLocks(
     params: [program, { encoding: "base64", commitment: "confirmed", filters, dataSlice: slice }],
   });
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(keyedRpc(env) || FALLBACK_RPC, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
+    const res = await fetch(keyedRpc(env) || (onDevnet(env) ? DEVNET_RPC : FALLBACK_RPC), { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
     if (!res || res.status === 429) {
       await new Promise((r) => setTimeout(r, 600));
       continue;
