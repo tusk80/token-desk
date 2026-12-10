@@ -36,6 +36,8 @@ type Run = (label: string, fn: () => Promise<Result>) => void
 type Sheet = 'buyback' | 'burn' | 'giveup'
 export type Team = ReturnType<typeof useTeam>
 
+const NETWORK = API_CLUSTER === 'solana:devnet' ? 'Devnet' : 'Mainnet'
+
 // Ask before anything that moves money or can't be undone; resolves false on Cancel.
 export const confirm = (title: string, body: string, action: string) =>
   new Promise<boolean>((resolve) =>
@@ -49,7 +51,7 @@ export const confirm = (title: string, body: string, action: string) =>
 export function useTeam(desk: Desk) {
   const wallet = useMobileWallet()
   const { account } = wallet
-  const { cluster } = useAppCluster()
+  const { cluster, setCluster } = useAppCluster()
   const [signedIn, setSignedIn] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
@@ -124,6 +126,8 @@ export function useTeam(desk: Desk) {
     busy,
     giveUp,
     onApiCluster,
+    // Signing in on the wrong network makes the wallet refuse ("wrong mode"): offer the switch first.
+    switchToApiCluster: () => setCluster(API_CLUSTER),
     program,
     result,
     roles,
@@ -145,9 +149,20 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
             Run {token.symbol || 'this token'}? Sign in with the wallet that holds its switches or created it. Signing
             in is free and sends nothing.
           </Text>
-          <Button isDisabled={!!team.busy} onPress={team.signIn}>
-            <Button.Label>{team.busy === 'signin' ? 'Waiting for your wallet…' : 'Sign in as the team'}</Button.Label>
-          </Button>
+          {team.onApiCluster ? (
+            <Button isDisabled={!!team.busy} onPress={team.signIn}>
+              <Button.Label>{team.busy === 'signin' ? 'Waiting for your wallet…' : 'Sign in as the team'}</Button.Label>
+            </Button>
+          ) : (
+            <>
+              <Text className="text-sm text-amber-700 dark:text-amber-400">
+                This token is on {NETWORK}, but the app is set to another network.
+              </Text>
+              <Button onPress={team.switchToApiCluster}>
+                <Button.Label>Switch to {NETWORK}</Button.Label>
+              </Button>
+            </>
+          )}
         </>
       ) : (
         <>
@@ -158,7 +173,7 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
           </Text>
           {!team.onApiCluster ? (
             <Text className="text-sm text-amber-700 dark:text-amber-400">
-              Switch to {API_CLUSTER === 'solana:devnet' ? 'Devnet' : 'Mainnet'} in Settings: this token lives there.
+              Switch to {NETWORK} in Settings: this token lives there.
             </Text>
           ) : (
             <Text className={`text-sm leading-5 ${SUB}`}>
