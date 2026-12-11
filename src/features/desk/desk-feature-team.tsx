@@ -17,7 +17,7 @@ import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
-import { API_CLUSTER, SOLSCAN_QUERY, type Desk } from '@/features/desk/data-access/desk-api'
+import { apiUrl, solscanQuery, type Desk } from '@/features/desk/data-access/desk-api'
 import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
 import { confirmSignature } from '@/features/desk/util/confirm-signature'
@@ -28,8 +28,6 @@ import { createSignInPayload } from '@/features/wallet/util/create-sign-in-paylo
 import { createSignInSession } from '@/features/wallet/util/create-sign-in-session'
 import { formatError } from '@/features/wallet/util/format-error'
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL
-
 // label: the action it came from, so only that action's panel shows it.
 type Result = { ok: boolean; text: string; signature?: string; label?: string }
 type Program = typeof TOKEN_PROGRAM_ADDRESS | typeof TOKEN_2022_PROGRAM_ADDRESS
@@ -38,8 +36,6 @@ type Sheet = 'buyback' | 'burn' | 'giveup'
 // Actions whose outcome shows in their own panel, not in the bar at the bottom.
 const PANEL_ACTIONS = ['signin', 'lock', 'propose']
 export type Team = ReturnType<typeof useTeam>
-
-const NETWORK = API_CLUSTER === 'solana:devnet' ? 'Devnet' : 'Mainnet'
 
 // Ask before anything that moves money or can't be undone; resolves false on Cancel.
 export const confirm = (title: string, body: string, action: string) =>
@@ -54,14 +50,12 @@ export const confirm = (title: string, body: string, action: string) =>
 export function useTeam(desk: Desk) {
   const wallet = useMobileWallet()
   const { account } = wallet
-  const { cluster, setCluster } = useAppCluster()
+  const { cluster } = useAppCluster()
   const [signedIn, setSignedIn] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const { token, chain: mint } = desk
   const me = account?.address
-  // Actions only on the network the API reads: a mainnet token's switches can't be used from devnet.
-  const onApiCluster = cluster.id === API_CLUSTER
 
   const roles = me
     ? [
@@ -128,9 +122,6 @@ export function useTeam(desk: Desk) {
     active: !!signedIn && signedIn === me,
     busy,
     giveUp,
-    onApiCluster,
-    // Signing in on the wrong network makes the wallet refuse ("wrong mode"): offer the switch first.
-    switchToApiCluster: () => setCluster(API_CLUSTER),
     program,
     result,
     roles,
@@ -152,20 +143,9 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
             Run {token.symbol || 'this token'}? Sign in with the wallet that holds its switches or created it. Signing
             in is free and sends nothing.
           </Text>
-          {team.onApiCluster ? (
-            <Button isDisabled={!!team.busy} onPress={team.signIn}>
-              <Button.Label>{team.busy === 'signin' ? 'Waiting for your wallet…' : 'Sign in as the team'}</Button.Label>
-            </Button>
-          ) : (
-            <>
-              <Text className="text-sm text-amber-700 dark:text-amber-400">
-                This token is on {NETWORK}, but the app is set to another network.
-              </Text>
-              <Button onPress={team.switchToApiCluster}>
-                <Button.Label>Switch to {NETWORK}</Button.Label>
-              </Button>
-            </>
-          )}
+          <Button isDisabled={!!team.busy} onPress={team.signIn}>
+            <Button.Label>{team.busy === 'signin' ? 'Waiting for your wallet…' : 'Sign in as the team'}</Button.Label>
+          </Button>
         </>
       ) : (
         <>
@@ -174,15 +154,9 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
               ? `Signed in as ${short(team.signedIn!)}: you hold the ${team.roles.join(' and the ')}.`
               : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
           </Text>
-          {!team.onApiCluster ? (
-            <Text className="text-sm text-amber-700 dark:text-amber-400">
-              Switch to {NETWORK} in Settings: this token lives there.
-            </Text>
-          ) : (
-            <Text className={`text-sm leading-5 ${SUB}`}>
-              Your team actions sit in the bar at the bottom of the screen, on every view.
-            </Text>
-          )}
+          <Text className={`text-sm leading-5 ${SUB}`}>
+            Your team actions sit in the bar at the bottom of the screen, on every view.
+          </Text>
         </>
       )}
       <KeysNote />
@@ -191,9 +165,9 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
   )
 }
 
-// Shown under every view once the team is signed in on mainnet.
+// Shown under every view once the team is signed in.
 export function TeamActionBar({ desk, team }: { desk: Desk; team: Team }) {
-  return team.active && team.onApiCluster ? <ActionBar desk={desk} team={team} /> : null
+  return team.active ? <ActionBar desk={desk} team={team} /> : null
 }
 
 function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
@@ -354,7 +328,7 @@ function Buyback({ desk, disabled, run }: { desk: Desk; disabled: boolean; run: 
         onPress={() =>
           run('buyback', async () => {
             const res = await fetch(
-              `${API_URL}/api/buyback?mint=${token.mint}&wallet=${wallet.account!.address}&sol=${Number(sol)}`,
+              `${apiUrl()}/api/buyback?mint=${token.mint}&wallet=${wallet.account!.address}&sol=${Number(sol)}`,
             )
             const q = await res.json()
             if (!res.ok) throw new Error(q.error ?? 'Could not build the buyback.')
@@ -488,7 +462,7 @@ export function Status({ only, skip, team }: { only?: string[]; skip?: string[];
             <Pressable
               accessibilityRole="link"
               className="min-h-11 justify-center"
-              onPress={() => Linking.openURL(`https://solscan.io/tx/${result.signature}${SOLSCAN_QUERY}`)}
+              onPress={() => Linking.openURL(`https://solscan.io/tx/${result.signature}${solscanQuery()}`)}
             >
               <Text className="text-sm text-blue-600 underline dark:text-blue-400">See it on Solscan</Text>
             </Pressable>

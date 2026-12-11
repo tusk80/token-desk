@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import type { AppIdentity } from '@wallet-ui/react-native-kit'
 import { MobileWalletProvider } from '@wallet-ui/react-native-kit'
 import { HeroUINativeProvider } from 'heroui-native/provider'
 import { View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import type { PropsWithChildren, ReactNode } from 'react'
+import { useEffect, useRef, type PropsWithChildren, type ReactNode } from 'react'
 
 import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { createClusterProps } from '@/features/cluster/data-access/create-cluster-props'
@@ -30,6 +30,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
 function AppWalletProviders({ children }: PropsWithChildren) {
   const { cluster } = useAppCluster()
+  // Each network has its own server and tokens: drop what was loaded for the last one and load it again.
+  const queryClient = useQueryClient()
+  const shown = useRef(cluster.id)
+  useEffect(() => {
+    if (shown.current === cluster.id) return
+    shown.current = cluster.id
+    void queryClient.resetQueries()
+  }, [cluster.id, queryClient])
 
   return (
     <MobileWalletProvider cluster={cluster} identity={identity}>

@@ -11,7 +11,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://token-desk.tester80.workers.dev"
+        "EXPO_PUBLIC_API_URL": "https://token-desk.tester80.workers.dev",
+        "EXPO_PUBLIC_DEVNET_API_URL": "https://token-desk-devnet.tester80.workers.dev"
       }
     },
     "preview": {
@@ -20,7 +21,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://token-desk.tester80.workers.dev"
+        "EXPO_PUBLIC_API_URL": "https://token-desk.tester80.workers.dev",
+        "EXPO_PUBLIC_DEVNET_API_URL": "https://token-desk-devnet.tester80.workers.dev"
       }
     }
   }

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BackHandler, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import {
-  SOLSCAN_QUERY,
+  solscanQuery,
   busiestPools,
   useDepth,
   useDesk,
@@ -66,7 +66,7 @@ import {
 import { ago, count, pct, plural, price, short, span, usd } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
-const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}${SOLSCAN_QUERY}`)
+const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}${solscanQuery()}`)
 const gecko = (pool: string) => Linking.openURL(`https://www.geckoterminal.com/solana/pools/${pool}`)
 
 const SEGMENTS: [Segment, string][] = [

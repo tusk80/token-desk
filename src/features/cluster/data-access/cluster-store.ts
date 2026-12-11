@@ -38,33 +38,21 @@ interface StoredClusterState {
 // Token Desk acts on real tokens, so mainnet is the default; devnet stays one tap away in Settings.
 const DEFAULT_CLUSTER_ID = 'solana:mainnet' as SolanaClusterId
 
+// Only the networks our servers serve, each read through its own server: one domain for the phone to reach
+// (some networks can't resolve public RPC hosts), and the RPC key stays on the server.
+const DEVNET_API = process.env.EXPO_PUBLIC_DEVNET_API_URL
+const MAINNET_API = process.env.EXPO_PUBLIC_API_URL
+
 export const DEFAULT_CLUSTERS = [
   {
     id: 'solana:devnet' as SolanaClusterId,
     label: 'Devnet',
-    url:
-      process.env.EXPO_PUBLIC_CLUSTER === 'devnet' && process.env.EXPO_PUBLIC_API_URL
-        ? `${process.env.EXPO_PUBLIC_API_URL}/rpc`
-        : 'https://api.devnet.solana.com',
-  },
-  {
-    id: 'solana:testnet' as SolanaClusterId,
-    label: 'Testnet',
-    url: 'https://api.testnet.solana.com',
-  },
-  {
-    id: 'solana:localnet' as SolanaClusterId,
-    label: 'Localhost',
-    url: '',
+    url: DEVNET_API ? `${DEVNET_API}/rpc` : 'https://api.devnet.solana.com',
   },
   {
     id: 'solana:mainnet' as SolanaClusterId,
     label: 'Mainnet',
-    // Through our server: one domain for the phone to reach (some networks can't resolve public RPC hosts).
-    url:
-      process.env.EXPO_PUBLIC_API_URL && process.env.EXPO_PUBLIC_CLUSTER !== 'devnet'
-        ? `${process.env.EXPO_PUBLIC_API_URL}/rpc`
-        : 'https://solana-rpc.publicnode.com',
+    url: MAINNET_API ? `${MAINNET_API}/rpc` : 'https://solana-rpc.publicnode.com',
   },
 ] as const satisfies readonly Omit<AppCluster, 'isEnabled'>[]
 

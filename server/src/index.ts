@@ -219,7 +219,7 @@ async function desk(env: Env, mint: string) {
   if (!info && !token && !chain) {
     const notFound = [infoR, tokenR].every((r) => r.status === "rejected" && r.reason instanceof UpstreamError && r.reason.status === 404);
     // The chain answered and it isn't a mint: say that, rather than blame CoinGecko for not knowing it.
-    if (notFound && chainR.status === "fulfilled") throw new InputError("That address isn’t a token. Check it’s the token’s mint address, not a wallet or a pool.");
+    if (notFound && chainR.status === "fulfilled") throw new InputError(`That address isn’t a token on ${onDevnet(env) ? "devnet" : "mainnet"}. Check it’s the token’s mint address, not a wallet or a pool, and the network in Settings.`);
     throw new UpstreamError(notFound ? 404 : 502, "no source answered");
   }
   const pools = poolsR.status === "fulfilled" ? normalizePools(poolsR.value.data, mint) : null;

@@ -71,6 +71,8 @@ export async function runChecks(now = new Date()): Promise<{ checked: number; al
   let first = 0 // tokens with no earlier check to compare against
   for (const w of readWatchlist()) {
     // One token failing (rate limit, network) mustn't stop the others; it's simply checked next time.
+    // shortcut: checks follow the network set in Settings; a token starred on the other one is skipped until
+    // you switch back. Store the network with each star if people watch both.
     const desk = await get<Desk>(`/api/desk?mint=${w.mint}`).catch(() => null)
     if (!desk) continue
     checked++

@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { clusterStore } from '@/features/cluster/data-access/create-cluster-props'
+
 // Types come from the server's engine so the app and the API can't drift apart (type-only: erased at build).
 import type { DepthPoint, Flow, Gaps, Pool, TopHolder } from '../../../../server/src/engine'
 import type {
@@ -26,12 +28,18 @@ export type {
   VaultProposal,
 }
 
-// The app holds no keys: every CoinGecko, Jupiter and RPC call goes through our server.
-const API_URL = process.env.EXPO_PUBLIC_API_URL
-// The network that server serves: mainnet, or devnet for the test copy (EXPO_PUBLIC_CLUSTER=devnet).
-export const API_CLUSTER = process.env.EXPO_PUBLIC_CLUSTER === 'devnet' ? 'solana:devnet' : 'solana:mainnet'
+// The app holds no keys: every CoinGecko, Jupiter and RPC call goes through our servers, one per network.
+const API_URLS = {
+  'solana:devnet': process.env.EXPO_PUBLIC_DEVNET_API_URL,
+  'solana:mainnet': process.env.EXPO_PUBLIC_API_URL,
+}
+export type ApiCluster = keyof typeof API_URLS
+// The network picked in Settings, which offers only these two.
+export const apiCluster = (): ApiCluster =>
+  clusterStore.$clusterId.get() === 'solana:devnet' ? 'solana:devnet' : 'solana:mainnet'
+export const apiUrl = () => API_URLS[apiCluster()]
 // Solscan opens mainnet unless told otherwise.
-export const SOLSCAN_QUERY = API_CLUSTER === 'solana:devnet' ? '?cluster=devnet' : ''
+export const solscanQuery = () => (apiCluster() === 'solana:devnet' ? '?cluster=devnet' : '')
 
 export interface Desk {
   token: {
@@ -77,10 +85,11 @@ class ServerError extends Error {
 const retry = (failures: number, e: Error) => failures < 2 && !(e instanceof ServerError && e.status < 500)
 
 export async function get<T>(path: string, init?: RequestInit): Promise<T> {
-  if (!API_URL) throw new Error('EXPO_PUBLIC_API_URL is not set. Copy .env.example to .env.')
+  const base = apiUrl()
+  if (!base) throw new Error(`No server set for ${apiCluster()}. Copy .env.example to .env.`)
   let res: Response
   try {
-    res = await fetch(`${API_URL}${path}`, init)
+    res = await fetch(`${base}${path}`, init)
   } catch {
     // The raw error names Java classes and our host; the reader only needs to know what to do.
     throw new Error('Can’t reach the Token Desk server. Check your internet connection, then pull down to try again.')

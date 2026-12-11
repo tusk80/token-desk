@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { Linking, Pressable, Text, View } from 'react-native'
 
 import {
-  SOLSCAN_QUERY,
+  solscanQuery,
   post,
   type BuiltTx,
   type Desk,
@@ -47,7 +47,7 @@ export function useNowSec() {
   return now
 }
 
-const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}${SOLSCAN_QUERY}`)
+const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}${solscanQuery()}`)
 const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim())
 
 // --- What every holder sees, on every desk ---
@@ -386,7 +386,7 @@ function ProposalRow({
           ) : null}
         </View>
       </View>
-      {member && open && team?.onApiCluster ? (
+      {member && open && team ? (
         <View className="flex-row gap-2">
           {p.status === 'active' && !voted ? (
             <>
@@ -423,7 +423,7 @@ export function VaultTeam({ desk, team, vault }: { desk: Desk; team: Team; vault
   const mine = vault.data?.own ?? undefined
   const memberOf =
     vault.data?.vaults.find((v) => v.members.includes(me)) ?? (mine?.members.includes(me) ? mine : undefined)
-  if (!team.onApiCluster || !vault.data) return null
+  if (!vault.data) return null
   return (
     <>
       {memberOf ? <ProposeForm desk={desk} team={team} v={memberOf} vault={vault} /> : null}
