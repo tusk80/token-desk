@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import { clusterStore } from '@/features/cluster/data-access/create-cluster-props'
 
@@ -74,7 +74,7 @@ export type FlowResult = Flow & { failedPools: string[]; at: string }
 export type DepthResult = { priceUsd?: number; points: DepthPoint[]; note?: string; at?: string }
 
 // Carries the HTTP status, so a 4xx (not an address, unknown token) fails at once instead of being retried.
-class ServerError extends Error {
+export class ServerError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -102,6 +102,10 @@ export async function get<T>(path: string, init?: RequestInit): Promise<T> {
 // The API builds the transaction; only the phone's wallet can sign it.
 export const post = <T>(path: string, body: unknown) =>
   get<T>(path, { body: JSON.stringify(body), headers: { 'content-type': 'application/json' }, method: 'POST' })
+
+// Right after a team action: skip the server's one-minute cache of the switches, or the desk shows the old holder.
+export const refreshDesk = async (client: QueryClient, mint: string) =>
+  client.setQueryData(['desk', mint], await get<Desk>(`/api/desk?mint=${mint}&fresh=1`))
 
 export function useDesk(mint: string) {
   return useQuery({

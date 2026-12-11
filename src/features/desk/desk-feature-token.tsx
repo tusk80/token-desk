@@ -211,7 +211,7 @@ function Loaded({
         ) : (
           <>
             <Panel title="Team mode">
-              <DeskFeatureTeam desk={desk} team={team} />
+              <DeskFeatureTeam desk={desk} team={team} vault={vault.data} />
             </Panel>
             <VaultCard desk={desk} team={team} vault={vault} />
             {team.active ? <VaultTeam desk={desk} team={team} vault={vault} /> : null}

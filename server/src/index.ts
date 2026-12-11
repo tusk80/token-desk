@@ -206,13 +206,13 @@ async function blockhash(env: Env) {
 const num = (s: unknown): number | null => (s == null || s === "" || !Number.isFinite(Number(s)) ? null : Number(s));
 const settled = <T>(r: PromiseSettledResult<T>): T | null => (r.status === "fulfilled" ? r.value : null);
 
-async function desk(env: Env, mint: string) {
+async function desk(env: Env, mint: string, fresh = false) {
   const pro = env.CG_PLAN === "pro";
   const [infoR, tokenR, poolsR, chainR, holdersR] = await Promise.allSettled([
     cg<any>(env, `/onchain/networks/solana/tokens/${mint}/info`),
     cg<any>(env, `/onchain/networks/solana/tokens/${mint}`),
     cg<{ data: RawPool[] }>(env, `/onchain/networks/solana/tokens/${mint}/pools?page=1`),
-    readMint(env, mint),
+    readMint(env, mint, fresh ? 0 : undefined), // fresh: right after a team action changed the switches
     // Analyst plan only; Solana answers up to 40, and 20 is plenty for a phone screen.
     pro ? cg<unknown>(env, `/onchain/networks/solana/tokens/${mint}/top_holders?holders=20`) : Promise.resolve(null),
   ]);
@@ -624,7 +624,7 @@ export default {
     if (!url.pathname.startsWith("/api/")) return json({ name: "Token Desk API", data: "CoinGecko API, Solana, Jupiter" });
     if (!isAddress(mint)) return json({ error: "That isn’t a Solana token address." }, 400);
     try {
-      if (url.pathname === "/api/desk") return json(await desk(env, mint));
+      if (url.pathname === "/api/desk") return json(await desk(env, mint, url.searchParams.get("fresh") === "1"));
       if (url.pathname === "/api/locks") return json(await tokenLocks(env, mint));
       if (url.pathname === "/api/vault" && req.method === "GET")
         return json(await vaultLookup(env, mint, url.searchParams.get("wallet"), url.searchParams.get("fresh") === "1"));

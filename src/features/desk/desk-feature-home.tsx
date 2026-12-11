@@ -9,7 +9,7 @@ import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { DeskAlertsCard } from '@/features/desk/alerts/desk-alerts-card'
-import { post, useDesk, useVault } from '@/features/desk/data-access/desk-api'
+import { post, ServerError, useDesk, useVault } from '@/features/desk/data-access/desk-api'
 import { useNowSec } from '@/features/desk/desk-feature-vault'
 import { useWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { CoinGeckoLink, INK, Label, Signal, SUB, SURFACE, TokenLogo } from '@/features/desk/ui/desk-ui'
@@ -230,8 +230,14 @@ function TryVault({ onOpen }: { onOpen: (mint: string) => void }) {
     try {
       // Ask the wallet for its devnet account now: some wallets give each network or connection its own.
       const account = await wallet.connect()
-      const made = await post<{ mint: string; signature: string; lastValidBlockHeight: string }>('/api/try', {
-        wallet: account.address,
+      const ask = () =>
+        post<{ mint: string; signature: string; lastValidBlockHeight: string }>('/api/try', { wallet: account.address })
+      // Coming straight back from the wallet app, Android can fail the first request before it leaves the phone
+      // (seen with Fake Wallet: it never reached the server). Retry once; at worst that's a second free test token.
+      const made = await ask().catch(async (e) => {
+        if (e instanceof ServerError) throw e
+        await new Promise((r) => setTimeout(r, 1500))
+        return ask()
       })
       await confirmSignature({
         lastValidBlockHeight: BigInt(made.lastValidBlockHeight),

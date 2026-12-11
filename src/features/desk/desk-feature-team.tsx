@@ -8,7 +8,7 @@ import {
   TOKEN_2022_PROGRAM_ADDRESS,
   TOKEN_PROGRAM_ADDRESS,
 } from '@solana-program/token-2022'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Button } from 'heroui-native/button'
 import { Input } from 'heroui-native/input'
@@ -17,7 +17,7 @@ import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
-import { apiUrl, solscanQuery, type Desk } from '@/features/desk/data-access/desk-api'
+import { apiUrl, refreshDesk, solscanQuery, type Desk, type VaultLookup } from '@/features/desk/data-access/desk-api'
 import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
 import { confirmSignature } from '@/features/desk/util/confirm-signature'
@@ -54,6 +54,7 @@ export function useTeam(desk: Desk) {
   const [signedIn, setSignedIn] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
+  const queryClient = useQueryClient()
   const { token, chain: mint } = desk
   const me = account?.address
 
@@ -69,7 +70,10 @@ export function useTeam(desk: Desk) {
     setBusy(label)
     setResult(null)
     try {
-      setResult({ ...(await fn()), label })
+      const done = { ...(await fn()), label }
+      setResult(done)
+      // Anything but signing in can change the switches or the supply: show it now, not in a minute.
+      if (done.ok && label !== 'signin') void refreshDesk(queryClient, token.mint).catch(() => {})
     } catch (e) {
       setResult({ label, ok: false, text: formatError(e), signature: (e as { signature?: string }).signature })
     } finally {
@@ -133,8 +137,10 @@ export function useTeam(desk: Desk) {
 }
 
 // The Team view: who you are to this token. The actions themselves sit in the bar at the bottom.
-export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
+export function DeskFeatureTeam({ desk, team, vault }: { desk: Desk; team: Team; vault?: VaultLookup }) {
   const { token } = desk
+  // Once the switches sit in a vault, its members hold neither: membership is what makes them the team.
+  const member = !!team.signedIn && !!vault?.vaults.some((v) => v.members.includes(team.signedIn!))
   return (
     <View className="gap-3">
       {!team.active ? (
@@ -151,8 +157,10 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
         <>
           <Text className={`text-base leading-6 ${INK}`}>
             {team.roles.length
-              ? `Signed in as ${short(team.signedIn!)}: you hold the ${team.roles.join(' and the ')}.`
-              : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
+              ? `Signed in as ${short(team.signedIn!)}: you hold the ${team.roles.join(' and the ')}${member ? ', and you’re in its team vault' : ''}.`
+              : member
+                ? `Signed in as ${short(team.signedIn!)}: you’re a member of ${token.symbol}'s team vault.`
+                : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
           </Text>
           <Text className={`text-sm leading-5 ${SUB}`}>
             Your team actions sit in the bar at the bottom of the screen, on every view.
@@ -432,8 +440,8 @@ export function KeysNote() {
     <View className="flex-row items-start gap-2">
       <Ionicons color={isDark ? '#34D399' : '#059669'} name="lock-closed" size={14} />
       <Text className={`flex-1 text-xs leading-4 ${SUB}`}>
-        Your keys stay in your wallet. Token Desk can’t sign or move anything: your wallet shows you every transaction
-        before you approve it.
+        Your keys stay in your wallet. Token Desk can’t sign for you or move anything of yours: your wallet shows you
+        every transaction before you approve it.
       </Text>
     </View>
   )
