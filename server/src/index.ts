@@ -127,9 +127,9 @@ async function rpcPost(env: Env, body: string): Promise<{ status: number; text: 
   }
 }
 
-// Switches change rarely: 10 minutes keeps the shared public RPC out of most page loads. Vault reads use a
-// minute, and none right after a vault action, so a team that just locked its switches sees the vault hold them.
-async function readMint(env: Env, mint: string, ttlMs = 600_000): Promise<MintState | null> {
+// A minute, the same as vault reads: longer, and a desk kept naming the old wallet as the switch holder after a
+// team locked its switches in a vault. Right after a vault action reads skip it, so the team sees its change at once.
+async function readMint(env: Env, mint: string, ttlMs = 60_000): Promise<MintState | null> {
   return cached(`mint:${mint}`, ttlMs, async () => {
     const res = await rpcPost(env, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [mint, { encoding: "jsonParsed", commitment: "confirmed" }] }));
     // The RPC URL may hold a key, so it never goes into an error.
