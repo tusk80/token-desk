@@ -1,4 +1,7 @@
-# Copy to .dev.vars for `npm run dev`. In production: `npx wrangler secret put CG_API_KEY`.
+# Copy to .dev.vars for `npm run dev`. In production each one is a secret: `npx wrangler secret put <NAME>`.
 CG_API_KEY=your-coingecko-api-key
-# demo (free Demo key) or pro (Analyst and up: adds top holders)
+# demo (free Demo key) or pro (Analyst and up: adds named top holders)
 CG_PLAN=demo
+# A keyed Solana RPC URL, such as https://mainnet.helius-rpc.com/?api-key=<key>. Optional locally; needed on
+# Cloudflare, whose shared addresses the free public nodes rate-limit or block (vault reads, lock searches).
+# SOLANA_RPC_URL=

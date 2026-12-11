@@ -193,11 +193,11 @@ function Loaded({
         {error ? <Problem text={`Couldn’t refresh. ${error}`} /> : null}
         {segment === 'overview' ? (
           <>
-            {/* Who can move the team's tokens, and what they plan: the first thing a holder needs. */}
+            {/* The market first, then who can move the team's tokens and what they plan. */}
+            <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
             <VaultCard desk={desk} team={team} vault={vault} />
             <LocksCard desk={desk} locks={locks} />
             <HoldersCard desk={desk} vault={vault} />
-            <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
           </>
         ) : segment === 'pools' ? (
           <Pools desk={desk} />

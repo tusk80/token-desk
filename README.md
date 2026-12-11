@@ -1,16 +1,16 @@
 # Token Desk
 
-A phone app for the people who run a Solana token. It shows what is happening in the token's market and lets the team
-act on it from their own wallet.
+Token Desk is a phone desk for the team behind a small Solana token. In one place the team can see what its market is
+doing, act on it from its own wallet, and show holders what it can and can't do with its tokens.
 
-Open a token and you see every pool it trades in, which pools have drifted from the main price, what a $1K, $10K or
-$50K trade would cost, which wallets are buying and selling, and how much of the volume comes from wallets trading back
-and forth with themselves. From the same screen the team can sign in, buy back the token, burn it, or give up the mint
-and freeze authority. Starred tokens are checked in the background, and the phone gets a notification when something
-changes.
+- **See the market:** every pool, which pools have drifted from the main price, what a $1K to $50K trade would cost,
+  who is buying and selling, and how much of the volume is real. Built on CoinGecko's on-chain data.
+- **Act on it:** buy back the token, burn it, give up the mint or freeze switch, all signed in the team's own wallet.
+- **Show holders:** a team vault that moves team tokens only after enough approvals and a public notice period, plus
+  the token's locks and top holders, for anyone to check.
 
-Token checkers read the same CoinGecko data to tell a buyer whether a coin looks safe. Token Desk uses it to show the
-team what is moving their market and what a trade of a given size would do to it.
+Starred tokens are checked in the background, and the phone gets a notification when something changes. Holders can
+open any token and see the same desk the team sees.
 
 Made for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail/) (CoinGecko API x Superteam),
 Seeker Mobile Apps track. It was built during the hackathon, after 1 December 2026, starting from the official Solana
@@ -18,9 +18,10 @@ Mobile template `expo-kit-wallet`. The first commit in this repository is the un
 
 - APK: _GitHub release link, added before submission_
 - Demo video: _link, added before submission_
-- API server: https://token-desk.tester80.workers.dev
+- API server: https://token-desk.tester80.workers.dev (mainnet) and https://token-desk-devnet.tester80.workers.dev
+  (devnet, for trying vaults with free test tokens)
 
-Screenshots: _added after the on-device run_
+Screenshots: _added before submission_
 
 ## Keys and privacy
 
@@ -28,30 +29,36 @@ Token Desk never asks for a seed phrase or a private key, and there is no sign-u
 Solflare or the Seeker wallet) through Mobile Wallet Adapter. The wallet keeps the keys and shows you each transaction
 before you approve it. Signing in as the team is a message signature: it costs nothing and sends nothing.
 
-The server keeps the app's API keys (CoinGecko, plus an RPC key when one is set) because the hackathon rules say they
-can't ship inside the APK. The server can't sign, send or hold anything. This is everything it receives:
+The server keeps the app's API keys (CoinGecko, and a Solana RPC key) because the hackathon rules say they can't ship
+inside the APK. The server can't sign, send or hold anything. This is everything it receives:
 
-| Request               | It receives                                   | What it does                                                                                     |
-| --------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Open a token          | The token's address                           | Reads public market data from CoinGecko and Jupiter and builds the cards                         |
-| Buy back              | Your public wallet address and the SOL amount | Asks Jupiter for an unsigned swap for that address and returns it. Only your wallet can sign it. |
-| Solana reads (`/rpc`) | Public addresses and transaction ids          | Forwards read-only calls to a Solana node. Requests to send a transaction are refused.           |
+| Request                    | It receives                                                      | What it does                                                                                     |
+| -------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Open a token               | The token's address                                              | Reads public data from CoinGecko, Jupiter and Solana and builds the cards                        |
+| Read the vault             | The token's address, and your public wallet address if signed in | Finds the token's team vaults and reads their proposals from Solana                              |
+| Lock, propose, vote or run | Public wallet addresses, amounts, and the vault's rules          | Builds the unsigned Squads transaction and returns it. Only your wallet can sign it.             |
+| Buy back                   | Your public wallet address and the SOL amount                    | Asks Jupiter for an unsigned swap for that address and returns it. Only your wallet can sign it. |
+| Solana reads (`/rpc`)      | Public addresses and transaction ids                             | Forwards read-only calls to a Solana node. Requests to send a transaction are refused.           |
 
-It has no database, user accounts or analytics, and everything it sees is public on chain. The code is in
-[`server/`](server/) if you want to read it or run your own copy.
+It has no database, user accounts or analytics, and everything it sees is public on chain. Its logs strip API keys and
+RPC URLs before writing anything (tested in `server/test/secrets.test.ts`). The code is in [`server/`](server/) if you
+want to read it or run your own copy.
 
 ## What the app shows
 
-| Card                      | What the team sees                                                                                                                                                      | Source                                        |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Overview                  | Price, market cap, money in pools, 24h volume, holders, share held by the top 10                                                                                        | CoinGecko token data                          |
-| The token's switches      | Whether anyone can still mint more or freeze holders, and any Token-2022 extensions                                                                                     | Solana chain (`getAccountInfo`)               |
-| Pools                     | Every pool with its liquidity and volume, and any active pool 1% or more off the main pool                                                                              | CoinGecko pools for the token                 |
-| What a big trade costs    | Price impact of selling and buying $1K, $10K and $50K on the best route                                                                                                 | Jupiter quotes, compared with a $100 quote    |
-| Who is buying and selling | Net flow, the biggest sellers (including those selling in slices) and the biggest buyers                                                                                | CoinGecko trades from the 3 busiest pools     |
-| How real is the volume    | Wallets that bought and sold back to flat in one pool, bots trading both ways in one block, arbitrage between pools, and trades CoinGecko marks as anomalous            | The same trades                               |
-| Team mode                 | Sign in as the team, buy back, burn, give up the mint or freeze authority                                                                                               | Mobile Wallet Adapter, on mainnet             |
-| Alerts                    | A notification when money leaves the pools, a new pool opens, a pool drifts off price, the price moves 15% or more, or an authority changes hands, plus a daily summary | The same desk data, checked in the background |
+| Card                      | What you see                                                                                                                                                                                                                 | Source                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Overview                  | Price, market cap, money in pools, 24h volume, holders, share held by the top 10                                                                                                                                             | CoinGecko token data                          |
+| Team vault                | The vault, its rules, open proposals with countdowns and price impact, and recent ones that ran or were stopped                                                                                                              | Squads accounts on Solana, Jupiter quotes     |
+| Locks                     | Tokens held back on Streamflow and Jupiter Lock: how much, until when, and whether the maker can take them back early                                                                                                        | Lock accounts on Solana                       |
+| Top holders               | The 10 largest holders with CoinGecko's labels, the team's wallets and vault tagged, and how much the team holds outside a vault                                                                                             | CoinGecko top holders (Analyst plan)          |
+| The token's switches      | Whether anyone can still mint more or freeze holders, who holds each switch, and any Token-2022 extensions                                                                                                                   | Solana chain (`getAccountInfo`)               |
+| Pools                     | Every pool with its liquidity and volume, and any active pool 1% or more off the main pool                                                                                                                                   | CoinGecko pools for the token                 |
+| What a big trade costs    | Price impact of selling and buying $1K, $10K and $50K on the best route                                                                                                                                                      | Jupiter quotes, compared with a $100 quote    |
+| Who is buying and selling | Net flow, the biggest sellers (including those selling in slices) and the biggest buyers                                                                                                                                     | CoinGecko trades from the 3 busiest pools     |
+| How real is the volume    | Wallets that bought and sold back to flat in one pool, bots trading both ways in one block, arbitrage between pools, and trades CoinGecko marks as anomalous                                                                 | The same trades                               |
+| Team mode                 | Sign in as the team, lock tokens in a vault, propose, approve, reject and run moves, buy back, burn, give up a switch                                                                                                        | Mobile Wallet Adapter                         |
+| Alerts                    | A notification when money leaves the pools, a new pool opens, a pool drifts off price, the price moves 15% or more, a switch changes hands, or the team proposes, approves, runs or stops a vault move, plus a daily summary | The same desk data, checked in the background |
 
 The app calls the mint and freeze authority "switches", since that is easier to follow for someone who doesn't read
 token programs.
@@ -61,19 +68,52 @@ How it reports what it found:
 - Trade windows are shown as measured, for example "300 trades over 1 h". Quiet or very small pools are skipped with
   a reason, and anything the app could not read is listed under "Couldn't check" instead of being shown as fine.
 - The volume card lists the wallets and amounts behind each finding. There is no overall score.
-- Burn and giving up an authority only appear when the chain shows your wallet can do them. Both ask for confirmation,
-  and the app reports success only once the transaction is confirmed.
+- Team actions only appear when the chain shows your wallet can do them. Each asks for confirmation, and the app
+  reports success only once the transaction is confirmed.
+
+## The team vault
+
+A team vault is a [Squads v4](https://squads.so) multisig, the same program many Solana teams already use for their
+treasuries. Token Desk sets it up for one purpose: holding team tokens in public view. The vault holds the team's own
+tokens and the token's switches. It doesn't lock the money in the pools.
+
+| Step          | What happens                                                                                                                                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lock          | One transaction, one signature. It creates the vault (up to 10 members, how many approvals a move needs, a notice of up to 30 days), moves the chosen tokens in, and can hand over the mint and freeze switches. |
+| Propose       | A member plans a move: send tokens, burn them, print more (when the vault holds the mint switch), or give up a switch for good. Proposing counts as that member's approval.                                      |
+| Approve       | Other members approve or reject from their own phones. If enough members reject, the move is stopped and nothing leaves.                                                                                         |
+| Notice period | Once approved, the move waits in public for the notice period. Starred holders get a notification that it was approved and when it can run.                                                                      |
+| Run           | After the notice, any member runs it. Squads refuses an earlier run on chain (`TimeLockNotReleased`), so the countdown can't be skipped by a team that changes its mind.                                         |
+
+What holders see on the token's desk:
+
+- How much of the supply the vault holds, which switches it holds, how many approvals a move needs, and the notice.
+- Each open proposal in plain words ("Move 50,000,000 TDD to 7xKX…9fQa"), who approved it, and its countdown.
+- For a move, what selling that amount at once would cost, from live Jupiter quotes.
+- Changes to the vault's own rules (members, approvals, notice), including ones made in Squads' own app. Anything the
+  app can't read is shown as "Something Token Desk can't read: check it on Squads before it runs", never as
+  harmless.
+- A warning when a vault is weak: one approval, no notice, or a single key that can change the rules on its own.
+  Vaults made in Token Desk have no such key: their rules change only through the same approvals and notice.
+
+A vault only covers what is inside it. The Top holders card tags the team's wallets and the vault, and says how much
+the team holds outside it, since those tokens can still move with no notice.
+
+The vault's address is worked out from the wallet that created it, so the app finds it from the token's known team
+wallets (switch holders and the creator CoinGecko records), with no list of vaults to keep.
 
 ## How the CoinGecko API is used
 
-Apart from the depth table and the authority check, every number on the desk comes from CoinGecko's on-chain API:
+Apart from the depth table, the switches, the vault and the locks, every number on the desk comes from CoinGecko's
+on-chain API. The mainnet server uses the Analyst plan.
 
-| Endpoint                                       | Used for                                                                                                                   |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `/onchain/networks/solana/tokens/{mint}/info`  | Name, logo, holder count and top-10 share, and the creator CoinGecko records (`developer_address`), which team mode checks |
-| `/onchain/networks/solana/tokens/{mint}`       | Price, market cap, total liquidity and 24h volume. The price also sizes the depth quotes.                                  |
-| `/onchain/networks/solana/tokens/{mint}/pools` | Every pool of the token: liquidity, volume, buys and sells, and each pool's price for the gap check                        |
-| `/onchain/networks/solana/pools/{pool}/trades` | Trades with the wallet behind each one (and `is_anomalous`), for the flow and volume cards                                 |
+| Endpoint                                             | Used for                                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `/onchain/networks/solana/tokens/{mint}/info`        | Name, logo, holder count and top-10 share, and the creator CoinGecko records (`developer_address`), used to find the team |
+| `/onchain/networks/solana/tokens/{mint}`             | Price, market cap, total liquidity and 24h volume. The price also sizes the depth quotes and the vault's price impact.    |
+| `/onchain/networks/solana/tokens/{mint}/pools`       | Every pool of the token: liquidity, volume, buys and sells, and each pool's price for the gap check                       |
+| `/onchain/networks/solana/pools/{pool}/trades`       | Trades with the wallet behind each one (and `is_anomalous`), for the flow and volume cards                                |
+| `/onchain/networks/solana/tokens/{mint}/top_holders` | The 20 largest holders with labels and share of supply, for the Top holders card (Analyst plan)                           |
 
 Three details affect whether the numbers are right. Tests for them are in `server/test/`.
 
@@ -81,7 +121,8 @@ Three details affect whether the numbers are right. Tests for them are in `serve
   side (JUP in the `MET / JUP` pool), the server reads the quote price and swaps buys with sells.
 - A busy pool returns its latest 300 trades, which can cover only a few minutes. The app shows each pool's actual
   window.
-- Named top holders need the Analyst plan. On the Demo plan that line shows as "Couldn't check".
+- CoinGecko labels some unknown holders "Wallet 3". The Top holders card shows only real labels, such as an exchange
+  name, and the address otherwise. Without the Analyst plan the card shows as "Couldn't check".
 
 The CoinGecko key is a Cloudflare Worker secret. We searched the app's built JavaScript bundle for the key and for
 `api.coingecko.com` and found neither.
@@ -93,35 +134,51 @@ Every screen that shows CoinGecko data has a "Data by CoinGecko API" link.
 The app is the official `expo-kit-wallet` template from the Solana Mobile CLI: Expo, React Native, Solana Kit, and
 Mobile Wallet Adapter through `@wallet-ui/react-native-kit`. Every signature happens in the user's wallet.
 
-- Signing in as the team uses Sign In With Solana (`signIn`). If the wallet holds the mint or freeze authority, or
-  CoinGecko lists it as the creator, the app says which.
+- Signing in as the team uses Sign In With Solana (`signIn`). If the wallet holds a switch or is the creator CoinGecko
+  records, the app says which. If the app is set to a different network than the token, it
+  offers to switch before asking the wallet.
+- Vault actions (lock, propose, approve, reject, run) are Squads v4 instructions built by the server as unsigned v0
+  transactions. The phone signs and sends them with the wallet and waits for confirmation.
 - For a buyback, the server asks Jupiter for an unsigned SOL-to-token swap for the team's wallet. The phone signs and
   sends it with `signAndSendTransaction`, then waits for confirmation.
-- Burn and giving up an authority use `burnChecked` and `setAuthority` with no new authority, for both classic SPL and
-  Token-2022 tokens. They are sent with `sendTransactions` and confirmed on chain.
+- Burn and giving up a switch use `burnChecked` and `setAuthority` with no new authority, for both classic SPL and
+  Token-2022 tokens.
 - Alerts run as an Android background task (`expo-background-task`) and post local notifications
   (`expo-notifications`). Tapping one opens that token.
 
 The app uses mainnet by default, since that is where a token's market is. Devnet can be chosen in Settings. The
 template's `.skr` domain and Seeker Genesis Token badge on the Wallet tab are still there.
 
-Tested on an Android phone with Phantom: the desk, signing in, a mainnet buyback, a burn, and alerts.
+## How it was tested
+
+| What                                  | How                                                                                                                                                                                                                                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server logic                          | 44 unit tests (`npm test` in `server/`): pools, quote-side tokens, flow, volume evidence, lock decoding, vault reading, top holders, log redaction                                                                                                                                 |
+| The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                  |
+| The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice |
+| Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                   |
+| Market cards and team mode on a phone | An Android phone with Phantom on mainnet: the desk, signing in, a buyback, a burn, and alerts                                                                                                                                                                                      |
+| Top holders                           | Live mainnet server with the Analyst key: for JUP, BONK and BERN the top-10 share from the list matches CoinGecko's own figure                                                                                                                                                     |
 
 ## Architecture
 
 ```
 Android app (Expo, official template)  ──>  Token Desk API (Cloudflare Worker, server/)
-  Desk, team mode, alerts                      ├─ CoinGecko on-chain API (key: Worker secret)
+  Desk, team vault, team mode, alerts          ├─ CoinGecko on-chain API (key: Worker secret)
   signing in the user's wallet (MWA)           ├─ Jupiter quotes and swap building
-                                               └─ Solana RPC, read-only (/rpc)
+                                               ├─ Squads v4 transaction building
+                                               └─ Solana RPC (key: Worker secret), read-only for the phone (/rpc)
 ```
 
-- `server/src/engine.ts`: pure functions for pools, price gaps, wallet flow, volume evidence and depth.
-- `server/src/index.ts`: `/api/desk`, `/api/flow`, `/api/depth`, `/api/buyback` and the read-only `/rpc` proxy.
-- `src/features/desk/`: the desk, team mode and alerts in the app.
+- `server/src/engine.ts`: pure functions for pools, price gaps, wallet flow, volume evidence, depth and top holders.
+- `server/src/vault.ts`: building Squads transactions and reading vaults and proposals into plain words.
+- `server/src/locks.ts`: decoding Streamflow and Jupiter Lock accounts.
+- `server/src/index.ts`: `/api/desk`, `/api/vault`, `/api/locks`, `/api/flow`, `/api/depth`, `/api/buyback` and the
+  read-only `/rpc` proxy.
+- `src/features/desk/`: the desk, the vault and team screens, and alerts in the app.
 
 The phone sends its Solana reads through `/rpc` because some phone networks can't resolve public RPC hosts, which
-happened during testing. Routing through the server also keeps an RPC key, if one is set, off the phone.
+happened during testing. Routing through the server also keeps the RPC key off the phone.
 
 ## Run it
 
@@ -133,10 +190,11 @@ Expo account for the cloud build.
 ```bash
 cd server
 npm install
-cp .dev.vars.example .dev.vars   # put your CoinGecko key in it
-npm test                          # engine tests
+cp .dev.vars.example .dev.vars   # put your CoinGecko key in it, and a keyed Solana RPC URL if you have one
+npm test                          # unit tests
 npm run dev                       # http://127.0.0.1:8787
-# deploy: npx wrangler deploy && npx wrangler secret put CG_API_KEY
+# deploy: npx wrangler deploy, then npx wrangler secret put CG_API_KEY and SOLANA_RPC_URL
+# devnet copy: npx wrangler deploy --env devnet, with its own SOLANA_RPC_URL secret
 ```
 
 ### App
@@ -149,6 +207,11 @@ npm run dev                       # Metro; the phone must be on the same Wi-Fi
 ```
 
 The standalone APK that judges install comes from `npx eas-cli build -p android --profile preview`.
+
+### Try a vault with test tokens
+
+`server/scripts/demo-token.ts` makes a Token-2022 test token on devnet and sends test SOL to your wallets. Point the app
+at the devnet server (see `.env.example`), pick Devnet in Settings, and lock the token in a vault from the team screen.
 
 ## License
 
