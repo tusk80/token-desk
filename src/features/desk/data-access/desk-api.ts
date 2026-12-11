@@ -30,6 +30,8 @@ export type {
 const API_URL = process.env.EXPO_PUBLIC_API_URL
 // The network that server serves: mainnet, or devnet for the test copy (EXPO_PUBLIC_CLUSTER=devnet).
 export const API_CLUSTER = process.env.EXPO_PUBLIC_CLUSTER === 'devnet' ? 'solana:devnet' : 'solana:mainnet'
+// Solscan opens mainnet unless told otherwise.
+export const SOLSCAN_QUERY = API_CLUSTER === 'solana:devnet' ? '?cluster=devnet' : ''
 
 export interface Desk {
   token: {

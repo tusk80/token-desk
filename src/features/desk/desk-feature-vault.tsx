@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { Linking, Pressable, Text, View } from 'react-native'
 
 import {
+  SOLSCAN_QUERY,
   post,
   type BuiltTx,
   type Desk,
@@ -46,7 +47,7 @@ export function useNowSec() {
   return now
 }
 
-const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}`)
+const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}${SOLSCAN_QUERY}`)
 const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim())
 
 // --- What every holder sees, on every desk ---
@@ -616,7 +617,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
         <Button.Label>{existing ? 'Add to the vault' : 'Lock in a team vault'}</Button.Label>
       </Button>
       <KeysNote />
-      <Status team={team} />
+      <Status only={['lock']} team={team} />
     </Panel>
   )
 }
@@ -710,7 +711,7 @@ function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: Team
       <Button isDisabled={!!team.busy || !valid} onPress={propose}>
         <Button.Label>Propose</Button.Label>
       </Button>
-      <Status team={team} />
+      <Status only={['propose']} team={team} />
     </Panel>
   )
 }

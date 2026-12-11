@@ -17,7 +17,7 @@ import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
-import { API_CLUSTER, type Desk } from '@/features/desk/data-access/desk-api'
+import { API_CLUSTER, SOLSCAN_QUERY, type Desk } from '@/features/desk/data-access/desk-api'
 import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
 import { confirmSignature } from '@/features/desk/util/confirm-signature'
@@ -30,10 +30,13 @@ import { formatError } from '@/features/wallet/util/format-error'
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL
 
-type Result = { ok: boolean; text: string; signature?: string }
+// label: the action it came from, so only that action's panel shows it.
+type Result = { ok: boolean; text: string; signature?: string; label?: string }
 type Program = typeof TOKEN_PROGRAM_ADDRESS | typeof TOKEN_2022_PROGRAM_ADDRESS
 type Run = (label: string, fn: () => Promise<Result>) => void
 type Sheet = 'buyback' | 'burn' | 'giveup'
+// Actions whose outcome shows in their own panel, not in the bar at the bottom.
+const PANEL_ACTIONS = ['signin', 'lock', 'propose']
 export type Team = ReturnType<typeof useTeam>
 
 const NETWORK = API_CLUSTER === 'solana:devnet' ? 'Devnet' : 'Mainnet'
@@ -72,9 +75,9 @@ export function useTeam(desk: Desk) {
     setBusy(label)
     setResult(null)
     try {
-      setResult(await fn())
+      setResult({ ...(await fn()), label })
     } catch (e) {
-      setResult({ ok: false, text: formatError(e), signature: (e as { signature?: string }).signature })
+      setResult({ label, ok: false, text: formatError(e), signature: (e as { signature?: string }).signature })
     } finally {
       setBusy(null)
     }
@@ -183,7 +186,7 @@ export function DeskFeatureTeam({ desk, team }: { desk: Desk; team: Team }) {
         </>
       )}
       <KeysNote />
-      <Status team={team} />
+      <Status only={['signin']} team={team} />
     </View>
   )
 }
@@ -212,7 +215,7 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
     <>
       <View className="gap-2 border-t border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-black">
         {/* The outcome of a trade stays in view even if the sheet was closed while it ran. */}
-        {sheet ? null : <Status team={team} />}
+        {sheet ? null : <Status skip={PANEL_ACTIONS} team={team} />}
         <View className="flex-row gap-2">
           <View className="flex-1">
             <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
@@ -462,8 +465,11 @@ export function KeysNote() {
   )
 }
 
-export function Status({ team }: { team: Team }) {
-  const { busy, result } = team
+// only: the actions this spot reports; skip: those reported elsewhere. Neither: all of them.
+export function Status({ only, skip, team }: { only?: string[]; skip?: string[]; team: Team }) {
+  const mine = (label?: string | null) => !!label && (!only || only.includes(label)) && !(skip ?? []).includes(label)
+  const busy = mine(team.busy) ? team.busy : null
+  const result = team.result && mine(team.result.label) ? team.result : null
   return (
     <>
       {busy && busy !== 'signin' ? (
@@ -482,7 +488,7 @@ export function Status({ team }: { team: Team }) {
             <Pressable
               accessibilityRole="link"
               className="min-h-11 justify-center"
-              onPress={() => Linking.openURL(`https://solscan.io/tx/${result.signature}`)}
+              onPress={() => Linking.openURL(`https://solscan.io/tx/${result.signature}${SOLSCAN_QUERY}`)}
             >
               <Text className="text-sm text-blue-600 underline dark:text-blue-400">See it on Solscan</Text>
             </Pressable>
