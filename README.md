@@ -127,7 +127,8 @@ Three details affect whether the numbers are right. Tests for them are in `serve
 The CoinGecko key is a Cloudflare Worker secret. We searched the app's built JavaScript bundle for the key and for
 `api.coingecko.com` and found neither.
 
-Every screen that shows CoinGecko data has a "Data by CoinGecko API" link.
+Every screen that shows CoinGecko data has a "Powered by CoinGecko API" link to coingecko.com/en/api, as
+CoinGecko's [attribution guide](https://brand.coingecko.com/resources/attribution-guide) asks for on-chain data.
 
 ## How Solana Mobile is used
 

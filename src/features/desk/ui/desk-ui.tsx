@@ -137,9 +137,10 @@ export function CoinGeckoLink() {
     <Pressable
       accessibilityRole="link"
       className="min-h-11 items-center justify-center"
-      onPress={() => Linking.openURL('https://www.coingecko.com/en/api')}
+      // CoinGecko's attribution guide: this wording and link for on-chain (GeckoTerminal) data.
+      onPress={() => Linking.openURL('https://www.coingecko.com/en/api/?utm_source=token-desk&utm_medium=referral')}
     >
-      <Text className={`text-sm underline ${SUB}`}>Data by CoinGecko API</Text>
+      <Text className={`text-sm underline ${SUB}`}>Powered by CoinGecko API</Text>
     </Pressable>
   )
 }
