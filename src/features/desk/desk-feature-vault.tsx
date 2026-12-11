@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { Linking, Pressable, Text, View } from 'react-native'
 
 import {
+  apiCluster,
   solscanQuery,
   post,
   type BuiltTx,
@@ -438,6 +439,8 @@ const NOTICES: [number, string][] = [
   [86_400, '24 hours'],
   [7 * 86_400, '7 days'],
 ]
+// On devnet a minute is enough to watch the whole flow, a judge's included.
+const DEVNET_NOTICES: [number, string][] = [[60, '1 min (devnet test)'], ...NOTICES]
 
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   return (
@@ -576,7 +579,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
           </View>
           <Text className={`text-xs font-semibold ${SUB}`}>Public notice before it runs</Text>
           <View className="flex-row flex-wrap gap-2">
-            {NOTICES.map(([sec, label]) => (
+            {(apiCluster() === 'solana:devnet' ? DEVNET_NOTICES : NOTICES).map(([sec, label]) => (
               <Chip key={sec} label={label} on={notice === sec} onPress={() => setNotice(sec)} />
             ))}
           </View>

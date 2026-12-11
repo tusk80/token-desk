@@ -30,15 +30,18 @@ Solflare or the Seeker wallet) through Mobile Wallet Adapter. The wallet keeps t
 before you approve it. Signing in as the team is a message signature: it costs nothing and sends nothing.
 
 The server keeps the app's API keys (CoinGecko, and a Solana RPC key) because the hackathon rules say they can't ship
-inside the APK. The server can't sign, send or hold anything. This is everything it receives:
+inside the APK. It can't sign for you, send anything from your wallet, or hold your funds. There are two copies:
+the mainnet server holds no Solana key at all, and the devnet copy holds one throwaway devnet key that pays for free
+test tokens (devnet tokens and SOL have no value). This is everything they receive:
 
-| Request                    | It receives                                                      | What it does                                                                                     |
-| -------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Open a token               | The token's address                                              | Reads public data from CoinGecko, Jupiter and Solana and builds the cards                        |
-| Read the vault             | The token's address, and your public wallet address if signed in | Finds the token's team vaults and reads their proposals from Solana                              |
-| Lock, propose, vote or run | Public wallet addresses, amounts, and the vault's rules          | Builds the unsigned Squads transaction and returns it. Only your wallet can sign it.             |
-| Buy back                   | Your public wallet address and the SOL amount                    | Asks Jupiter for an unsigned swap for that address and returns it. Only your wallet can sign it. |
-| Solana reads (`/rpc`)      | Public addresses and transaction ids                             | Forwards read-only calls to a Solana node. Requests to send a transaction are refused.           |
+| Request                    | It receives                                                      | What it does                                                                                                              |
+| -------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Open a token               | The token's address                                              | Reads public data from CoinGecko, Jupiter and Solana and builds the cards                                                 |
+| Read the vault             | The token's address, and your public wallet address if signed in | Finds the token's team vaults and reads their proposals from Solana                                                       |
+| Lock, propose, vote or run | Public wallet addresses, amounts, and the vault's rules          | Builds the unsigned Squads transaction and returns it. Only your wallet can sign it.                                      |
+| Buy back                   | Your public wallet address and the SOL amount                    | Asks Jupiter for an unsigned swap for that address and returns it. Only your wallet can sign it.                          |
+| Solana reads (`/rpc`)      | Public addresses and transaction ids                             | Forwards read-only calls to a Solana node. Requests to send a transaction are refused.                                    |
+| Make a test token (devnet) | Your public wallet address                                       | Makes a test token whose supply and switches are yours, and tops your wallet up to 0.02 devnet SOL for fees. Devnet only. |
 
 It has no database, user accounts or analytics, and everything it sees is public on chain. Its logs strip API keys and
 RPC URLs before writing anything (tested in `server/test/secrets.test.ts`). The code is in [`server/`](server/) if you
@@ -147,7 +150,8 @@ Mobile Wallet Adapter through `@wallet-ui/react-native-kit`. Every signature hap
 - Alerts run as an Android background task (`expo-background-task`) and post local notifications
   (`expo-notifications`). Tapping one opens that token.
 
-The app uses mainnet by default, since that is where a token's market is. Devnet can be chosen in Settings. The
+The app uses mainnet by default, since that is where a token's market is. Devnet can be chosen in Settings, and the
+app then reads everything through the devnet copy of the server. The
 template's `.skr` domain and Seeker Genesis Token badge on the Wallet tab are still there.
 
 ## How it was tested
@@ -158,6 +162,7 @@ template's `.skr` domain and Seeker Genesis Token badge on the Wallet tab are st
 | The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                  |
 | The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice |
 | Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                   |
+| Wallet flow with Fake Wallet          | Solana Mobile's Fake Wallet, the wallet judges may use, on the Android emulator against devnet: connect, sign in as the team, lock, propose, and run after the notice                                                                                                              |
 | Market cards and team mode on a phone | An Android phone with Phantom on mainnet: the desk, signing in, a buyback, a burn, and alerts                                                                                                                                                                                      |
 | Top holders                           | Live mainnet server with the Analyst key: for JUP, BONK and BERN the top-10 share from the list matches CoinGecko's own figure                                                                                                                                                     |
 
@@ -174,8 +179,8 @@ Android app (Expo, official template)  ──>  Token Desk API (Cloudflare Worke
 - `server/src/engine.ts`: pure functions for pools, price gaps, wallet flow, volume evidence, depth and top holders.
 - `server/src/vault.ts`: building Squads transactions and reading vaults and proposals into plain words.
 - `server/src/locks.ts`: decoding Streamflow and Jupiter Lock accounts.
-- `server/src/index.ts`: `/api/desk`, `/api/vault`, `/api/locks`, `/api/flow`, `/api/depth`, `/api/buyback` and the
-  read-only `/rpc` proxy.
+- `server/src/index.ts`: `/api/desk`, `/api/vault`, `/api/locks`, `/api/flow`, `/api/depth`, `/api/buyback`, the
+  read-only `/rpc` proxy, and `/api/try` (devnet copy only) for free test tokens.
 - `src/features/desk/`: the desk, the vault and team screens, and alerts in the app.
 
 The phone sends its Solana reads through `/rpc` because some phone networks can't resolve public RPC hosts, which
@@ -195,7 +200,7 @@ cp .dev.vars.example .dev.vars   # put your CoinGecko key in it, and a keyed Sol
 npm test                          # unit tests
 npm run dev                       # http://127.0.0.1:8787
 # deploy: npx wrangler deploy, then npx wrangler secret put CG_API_KEY and SOLANA_RPC_URL
-# devnet copy: npx wrangler deploy --env devnet, with its own SOLANA_RPC_URL secret
+# devnet copy: npx wrangler deploy --env devnet, with its own SOLANA_RPC_URL and DEVNET_FAUCET_KEY secrets
 ```
 
 ### App
@@ -211,8 +216,16 @@ The standalone APK that judges install comes from `npx eas-cli build -p android 
 
 ### Try a vault with test tokens
 
-`server/scripts/demo-token.ts` makes a Token-2022 test token on devnet and sends test SOL to your wallets. Point the app
-at the devnet server (see `.env.example`), pick Devnet in Settings, and lock the token in a vault from the team screen.
+In the app, with any Mobile Wallet Adapter wallet (Solana Mobile's Fake Wallet works too):
+
+1. On the home screen, under **Try the team vault**, tap **Switch to Devnet to try it**, then **Make me a test token**.
+   The devnet server makes a Token Desk Demo (TDD) token whose whole supply and both switches belong to your wallet,
+   and sends 0.02 devnet SOL for fees.
+2. On the token's **Team** tab, sign in as the team, then lock some of it in a team vault. Pick the 1-minute notice
+   to watch the whole flow.
+3. Propose a move, wait out the notice, and run it. The **Overview** tab shows what holders see at each step.
+
+`server/scripts/demo-token.ts` makes the same test token from the command line, for testing with several wallets.
 
 ## License
 

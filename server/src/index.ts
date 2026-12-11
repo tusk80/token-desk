@@ -7,7 +7,7 @@
 //   POST /api/vault/{lock,propose,vote,execute}?mint=   unsigned vault transactions for the phone to sign
 
 import * as multisig from "@sqds/multisig";
-import { PublicKey } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { Buffer } from "buffer";
 import { DEPTH_REF_USD, DEPTH_SIZES_USD, depthCost, normalizeHolders, normalizePools, normalizeTrades, priceGaps, walletFlow, type DepthPoint, type RawPool, type RawTrade } from "./engine";
 import {
@@ -30,6 +30,7 @@ import {
   vaultOf,
   type Token,
 } from "./vault";
+import { demoTokenInstructions, demoTokenSize } from "./demo-token";
 import type { TeamVault, VaultLookup } from "./vault-types";
 import { JUPITER_LOCK, JUPITER_QUERY, STREAMFLOW, STREAMFLOW_QUERY, decodeJupiter, decodeStreamflow, summarize, type Lock, type SourceStatus, type TokenLocks } from "./locks";
 
@@ -39,6 +40,8 @@ interface Env {
   SOLANA_RPC_URL?: string; // secret when keyed (Helius); unset = public node
   JUP_API: string;
   CLUSTER?: string; // "devnet" for the test copy (wrangler env devnet); unset = mainnet
+  // Devnet copy only: a throwaway devnet key (JSON byte array) that pays for test tokens. Devnet SOL has no value.
+  DEVNET_FAUCET_KEY?: string;
 }
 
 // The devnet copy runs the same code for trying vaults with free test tokens. CoinGecko and Jupiter have no
@@ -230,7 +233,7 @@ async function desk(env: Env, mint: string) {
   if (!info) notChecked.push("holders and creator");
   else if (!info.holders?.distribution_percentage) notChecked.push("holder concentration (CoinGecko has none yet)");
   const topHolders = pro ? normalizeHolders(settled(holdersR)) : null;
-  notChecked.push(!pro ? "named top holders (not in our CoinGecko plan yet)" : topHolders ? "" : "named top holders");
+  notChecked.push(!pro ? (onDevnet(env) ? "named top holders (devnet has no market data)" : "named top holders (not in our CoinGecko plan yet)") : topHolders ? "" : "named top holders");
 
   return {
     token: {
@@ -571,10 +574,52 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" },
   });
 
+// Devnet only: a free test token for anyone, judges included, to try team vaults with their own wallet. The
+// devnet copy pays for it with a throwaway devnet key; the mainnet server has no key and no such endpoint.
+// shortcut: no per-wallet limit; each try costs the key about 0.03 devnet SOL. Add one if the key runs dry.
+const TRY_SOL = 20_000_000; // lamports the wallet gets for fees: a lock, a proposal and a run cost about 3.4M
+async function tryToken(req: Request, env: Env): Promise<Response> {
+  if (!onDevnet(env) || !env.DEVNET_FAUCET_KEY) return json({ error: "Not found" }, 404);
+  const body: any = await req.json().catch(() => null);
+  if (!isAddress(body?.wallet)) return json({ error: "Give your wallet address." }, 400);
+  try {
+    const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(env.DEVNET_FAUCET_KEY)));
+    const owner = new PublicKey(body.wallet);
+    const mint = Keypair.generate();
+    const [paying, has, rent, bh] = await Promise.all([
+      rpc<{ value: number }>(env, "getBalance", [payer.publicKey.toBase58(), { commitment: "confirmed" }]),
+      rpc<{ value: number }>(env, "getBalance", [owner.toBase58(), { commitment: "confirmed" }]),
+      rpc<number>(env, "getMinimumBalanceForRentExemption", [demoTokenSize(mint.publicKey).total]),
+      blockhash(env),
+    ]);
+    const topUp = Math.max(0, TRY_SOL - has.value);
+    if (paying.value < rent + topUp + 10_000_000)
+      return json({ error: "The test-token maker has run out of devnet SOL for now. Try again later." }, 503);
+    const instructions = [
+      ...demoTokenInstructions({ payer: payer.publicKey, owner, mint: mint.publicKey, lamports: rent }),
+      ...(topUp ? [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: owner, lamports: topUp })] : []),
+    ];
+    const tx = new VersionedTransaction(
+      new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: bh.blockhash, instructions }).compileToV0Message(),
+    );
+    tx.sign([payer, mint]);
+    const signature = await rpc<string>(env, "sendTransaction", [
+      Buffer.from(tx.serialize()).toString("base64"),
+      { encoding: "base64", preflightCommitment: "confirmed" },
+    ]);
+    // The phone waits for confirmation itself; a Worker can't hold the socket that confirming needs.
+    return json({ mint: mint.publicKey.toBase58(), signature, lastValidBlockHeight: String(bh.lastValidBlockHeight), solSent: topUp / 1e9 });
+  } catch (e) {
+    console.log("try error", redact(env, (e as Error).message));
+    return json({ error: "Couldn't make a test token right now. Try again in a minute." }, 502);
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/rpc" && req.method === "POST") return rpcProxy(req, env);
+    if (url.pathname === "/api/try" && req.method === "POST") return tryToken(req, env);
     const mint = url.searchParams.get("mint");
     if (!url.pathname.startsWith("/api/")) return json({ name: "Token Desk API", data: "CoinGecko API, Solana, Jupiter" });
     if (!isAddress(mint)) return json({ error: "That isn’t a Solana token address." }, 400);

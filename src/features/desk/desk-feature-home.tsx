@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
+import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { useRouter } from 'expo-router'
 import { Button } from 'heroui-native/button'
 import { Input } from 'heroui-native/input'
@@ -6,16 +7,19 @@ import { Skeleton } from 'heroui-native/skeleton'
 import { useRef, useState, type ComponentRef } from 'react'
 import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native'
 
+import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { DeskAlertsCard } from '@/features/desk/alerts/desk-alerts-card'
-import { useDesk, useVault } from '@/features/desk/data-access/desk-api'
+import { post, useDesk, useVault } from '@/features/desk/data-access/desk-api'
 import { useNowSec } from '@/features/desk/desk-feature-vault'
 import { useWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { CoinGeckoLink, INK, Label, Signal, SUB, SURFACE, TokenLogo } from '@/features/desk/ui/desk-ui'
 import { byTone, deskFindings, poolMoney, tradeMix, type Finding } from '@/features/desk/ui/findings'
 import { ago, price, usd } from '@/features/desk/ui/format'
 import { vaultFindings } from '@/features/desk/ui/vault-format'
+import { confirmSignature } from '@/features/desk/util/confirm-signature'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
+import { formatError } from '@/features/wallet/util/format-error'
 
 // Accept a bare address or any link with one in it (pump.fun, Jupiter, Solscan, DexScreener...).
 export function extractMint(text: string): string | null {
@@ -33,6 +37,7 @@ export function DeskFeatureHome() {
   const router = useRouter()
   const { list } = useWatchlist()
   const { isDark } = useTheme()
+  const { cluster } = useAppCluster()
   const page = useRef<ComponentRef<typeof ScrollView>>(null)
   const open = (mint: string) => router.push({ pathname: '/desk/[mint]', params: { mint } })
   // Once the keyboard is up, scroll the address field above it.
@@ -54,7 +59,8 @@ export function DeskFeatureHome() {
           <Ionicons color={isDark ? '#34D399' : '#059669'} name="lock-closed" size={14} style={{ marginTop: 2 }} />
           <Text className={`flex-1 text-sm leading-5 ${SUB}`}>
             No sign-up, no keys. Your wallet’s keys never leave Phantom and you approve every action there. Our server
-            reads public data and builds transactions for your wallet to check; it can’t sign or move anything.
+            reads public data and builds transactions for your wallet to check; it can’t sign for you or move anything
+            of yours.
           </Text>
         </View>
       </View>
@@ -78,23 +84,28 @@ export function DeskFeatureHome() {
 
       <OpenToken onFocus={reveal} onOpen={open} />
 
-      <View className="gap-2">
-        <Label>Try one: see it as its team would</Label>
-        <View className="flex-row flex-wrap gap-2">
-          {EXAMPLES.map((w) => (
-            <Pressable
-              accessibilityLabel={`Open the ${w.name} desk`}
-              accessibilityRole="button"
-              className="min-h-11 flex-row items-center gap-2 rounded-full bg-neutral-100 px-4 active:opacity-60 dark:bg-neutral-900"
-              key={w.mint}
-              onPress={() => open(w.mint)}
-            >
-              <Text className={`font-semibold ${INK}`}>{w.symbol}</Text>
-              <Text className={`text-sm ${SUB}`}>{w.name}</Text>
-            </Pressable>
-          ))}
+      <TryVault onOpen={open} />
+
+      {/* Real tokens live on mainnet; on devnet they'd only say "not a token". */}
+      {cluster.id === 'solana:devnet' ? null : (
+        <View className="gap-2">
+          <Label>Try one: see it as its team would</Label>
+          <View className="flex-row flex-wrap gap-2">
+            {EXAMPLES.map((w) => (
+              <Pressable
+                accessibilityLabel={`Open the ${w.name} desk`}
+                accessibilityRole="button"
+                className="min-h-11 flex-row items-center gap-2 rounded-full bg-neutral-100 px-4 active:opacity-60 dark:bg-neutral-900"
+                key={w.mint}
+                onPress={() => open(w.mint)}
+              >
+                <Text className={`font-semibold ${INK}`}>{w.symbol}</Text>
+                <Text className={`text-sm ${SUB}`}>{w.name}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
-      </View>
+      )}
 
       <View className="pb-4">
         <CoinGeckoLink />
@@ -200,6 +211,57 @@ function OpenToken({ onFocus, onOpen }: { onFocus: () => void; onOpen: (mint: st
           <Button.Label>Open</Button.Label>
         </Button>
       </View>
+      {error ? <Text className="text-sm text-red-600 dark:text-red-400">{error}</Text> : null}
+    </View>
+  )
+}
+
+// Free, on devnet: a test token the wallet fully controls, to run the team vault end to end (judges included).
+// Our devnet server pays for it with a throwaway devnet key; devnet tokens and SOL have no value.
+function TryVault({ onOpen }: { onOpen: (mint: string) => void }) {
+  const { cluster, setCluster } = useAppCluster()
+  const wallet = useMobileWallet()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function make() {
+    setBusy(true)
+    setError(null)
+    try {
+      // Ask the wallet for its devnet account now: some wallets give each network or connection its own.
+      const account = await wallet.connect()
+      const made = await post<{ mint: string; signature: string; lastValidBlockHeight: string }>('/api/try', {
+        wallet: account.address,
+      })
+      await confirmSignature({
+        lastValidBlockHeight: BigInt(made.lastValidBlockHeight),
+        rpc: wallet.client.rpc,
+        signature: made.signature,
+      })
+      onOpen(made.mint)
+    } catch (e) {
+      setError(formatError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <View className={`gap-3 p-4 ${SURFACE}`}>
+      <Text className={`text-base font-semibold ${INK}`}>Try the team vault</Text>
+      <Text className={`text-sm leading-5 ${SUB}`}>
+        Get a free test token on devnet that your wallet controls. Lock it in a team vault, propose a move, and run it
+        after the notice. Devnet tokens have no value.
+      </Text>
+      {cluster.id === 'solana:devnet' ? (
+        <Button isDisabled={busy} onPress={make}>
+          <Button.Label>{busy ? 'Making your token…' : 'Make me a test token'}</Button.Label>
+        </Button>
+      ) : (
+        <Button onPress={() => setCluster('solana:devnet')} variant="secondary">
+          <Button.Label>Switch to Devnet to try it</Button.Label>
+        </Button>
+      )}
       {error ? <Text className="text-sm text-red-600 dark:text-red-400">{error}</Text> : null}
     </View>
   )

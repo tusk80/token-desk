@@ -5,3 +5,6 @@ CG_PLAN=demo
 # A keyed Solana RPC URL, such as https://mainnet.helius-rpc.com/?api-key=<key>. Optional locally; needed on
 # Cloudflare, whose shared addresses the free public nodes rate-limit or block (vault reads, lock searches).
 # SOLANA_RPC_URL=
+# Devnet copy only (wrangler --env devnet, .dev.vars.devnet locally): a throwaway devnet keypair as a JSON byte
+# array that pays for free test tokens (/api/try). Never a mainnet key.
+# DEVNET_FAUCET_KEY=
