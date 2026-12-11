@@ -299,3 +299,21 @@ export const DEPTH_REF_USD = 100;
 export function depthCost(sizeUsd: number, sizeOut: string, refUsd: number, refOut: string): number {
   return (1 - Number(sizeOut) / sizeUsd / (Number(refOut) / refUsd)) * 100;
 }
+
+// --- Named top holders (CoinGecko Analyst: /tokens/{address}/top_holders) ---
+
+export interface TopHolder {
+  rank: number;
+  address: string; // the holding wallet (owner), not its token account
+  label: string | null; // CoinGecko's name for it, e.g. an exchange; null when unknown
+  pct: number | null; // of the supply
+  valueUsd: number | null;
+}
+
+export function normalizeHolders(raw: unknown): TopHolder[] | null {
+  const list = (raw as any)?.data?.attributes?.holders;
+  if (!Array.isArray(list)) return null;
+  return list
+    .filter((h: any) => typeof h?.address === "string")
+    .map((h: any) => ({ rank: Number(h.rank), address: h.address, label: h.label || null, pct: num(h.percentage), valueUsd: num(h.value) }));
+}

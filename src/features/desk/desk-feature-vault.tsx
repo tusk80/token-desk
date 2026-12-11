@@ -84,6 +84,72 @@ export function VaultCard({ desk, team, vault }: { desk: Desk; team?: Team; vaul
 
 // Streamflow and Jupiter Lock: tokens held back until a date. Shown beside the vault, because a lock and a vault
 // protect holders differently: a lock releases everything at once on its date; a vault gives notice every time.
+// Who holds the token, with the team's wallets and vault picked out: team tokens outside a vault can move with no
+// notice, and that is what a holder most needs to see next to the vault.
+export function HoldersCard({ desk, vault }: { desk: Desk; vault: Vault }) {
+  const list = desk.topHolders
+  if (list === undefined) return null
+  const vaults = new Set(vault.data?.vaults.map((v) => v.vault) ?? [])
+  const team = new Set(desk.team)
+  const tag = (a: string) => (vaults.has(a) ? 'Team vault' : team.has(a) ? 'Team wallet' : null)
+  const outside = (list ?? []).filter((h) => team.has(h.address) && !vaults.has(h.address))
+  const outsidePct = outside.reduce((s, h) => s + (h.pct ?? 0), 0)
+  return (
+    <Panel title="Top holders">
+      {!list ? (
+        <FindingRow finding={{ text: 'Couldn’t check the named top holders', tone: 'unknown' }} />
+      ) : !list.length ? (
+        <Muted>CoinGecko lists no holders for this token yet.</Muted>
+      ) : (
+        <>
+          {outside.length ? (
+            <Line
+              good={false}
+              text={`Team wallets hold ${pct(outsidePct, 2)} of the supply outside any vault: that can move with no notice`}
+            />
+          ) : null}
+          {list.slice(0, 10).map((h) => {
+            const t = tag(h.address)
+            // CoinGecko names unknown holders "Wallet 3": a placeholder, not a label worth showing.
+            const label = h.label && !/^wallet \d+$/i.test(h.label) ? h.label : null
+            return (
+              <Pressable
+                accessibilityHint="Opens the wallet on Solscan"
+                accessibilityLabel={`Holder ${h.rank}, ${t ?? label ?? short(h.address)}, ${pct(h.pct, 2)} of the supply`}
+                accessibilityRole="button"
+                className="min-h-11 flex-row items-center gap-3 py-1"
+                key={h.address}
+                onPress={() => solscan(h.address)}
+              >
+                <Text className={`w-6 text-xs ${SUB}`}>{h.rank}</Text>
+                <View className="flex-1">
+                  <Text className={`font-mono text-sm ${INK}`}>{short(h.address)}</Text>
+                  {t || label ? (
+                    <Text
+                      className={t ? 'text-xs font-semibold text-amber-700 dark:text-amber-400' : `text-xs ${SUB}`}
+                      numberOfLines={1}
+                    >
+                      {t ?? label}
+                    </Text>
+                  ) : null}
+                </View>
+                <View className="items-end">
+                  <Text className={`text-sm font-semibold ${INK}`}>{pct(h.pct, 2)}</Text>
+                  <Text className={`text-xs ${SUB}`}>{usd(h.valueUsd)}</Text>
+                </View>
+              </Pressable>
+            )
+          })}
+          <Muted>
+            The {plural(list.length, 'largest holder', 'largest holders')} from CoinGecko. “Team” tags come from who
+            holds the switches, who created the token, and its team vault.
+          </Muted>
+        </>
+      )}
+    </Panel>
+  )
+}
+
 export function LocksCard({ desk, locks }: { desk: Desk; locks: UseQueryResult<TokenLocks, Error> }) {
   return (
     <Panel title="Locks">

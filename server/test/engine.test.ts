@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { depthCost, normalizePools, normalizeTrades, priceGaps, walletFlow, type Pool, type Trade } from "../src/engine";
+import { depthCost, normalizeHolders, normalizePools, normalizeTrades, priceGaps, walletFlow, type Pool, type Trade } from "../src/engine";
 import jupPools from "./fixtures/jup-pools.json";
 import bonkTrades from "./fixtures/bonk-sol-trades.json";
 
@@ -110,4 +110,28 @@ describe("depthCost", () => {
   it("counts only the extra loss of the bigger size, not the route's base fee", () =>
     expect(depthCost(1000, "985000000", 100, "99500000")).toBeCloseTo(1.005, 3));
   it("is about zero when the pool is deep enough", () => expect(depthCost(1000, "4999000000", 100, "500000000")).toBeCloseTo(0.02, 2));
+});
+
+describe("top holders", () => {
+  // CoinGecko's documented top_holders response, trimmed to the fields Token Desk reads.
+  const doc = {
+    data: {
+      attributes: {
+        holders: [
+          { rank: 1, address: "u6PJ8DtQuPFnfmwHbGFULQ4u4EgjDiyYKjVEsynXq2w", label: "Wallet 1", amount: "310021323.445634", percentage: "31.0041", value: "6157733.22" },
+          { rank: 2, address: "28RWPC6XPxSxUVjd27KiNRtcHVxKtd6cjms7eBcxiqdV", label: null, amount: "87536939.662678", percentage: "8.7543", value: "1738684.02" },
+        ],
+      },
+    },
+  };
+  it("reads rank, address, label, share and value", () => {
+    expect(normalizeHolders(doc)).toEqual([
+      { rank: 1, address: "u6PJ8DtQuPFnfmwHbGFULQ4u4EgjDiyYKjVEsynXq2w", label: "Wallet 1", pct: 31.0041, valueUsd: 6157733.22 },
+      { rank: 2, address: "28RWPC6XPxSxUVjd27KiNRtcHVxKtd6cjms7eBcxiqdV", label: null, pct: 8.7543, valueUsd: 1738684.02 },
+    ]);
+  });
+  it("says couldn't-check (null), not an empty list, when the answer isn't a holder list", () => {
+    expect(normalizeHolders(null)).toBeNull();
+    expect(normalizeHolders({ error: "not on this plan" })).toBeNull();
+  });
 });

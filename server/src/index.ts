@@ -9,7 +9,7 @@
 import * as multisig from "@sqds/multisig";
 import { PublicKey } from "@solana/web3.js";
 import { Buffer } from "buffer";
-import { DEPTH_REF_USD, DEPTH_SIZES_USD, depthCost, normalizePools, normalizeTrades, priceGaps, walletFlow, type DepthPoint, type RawPool, type RawTrade } from "./engine";
+import { DEPTH_REF_USD, DEPTH_SIZES_USD, depthCost, normalizeHolders, normalizePools, normalizeTrades, priceGaps, walletFlow, type DepthPoint, type RawPool, type RawTrade } from "./engine";
 import {
   InputError,
   buildExecute,
@@ -204,11 +204,14 @@ const num = (s: unknown): number | null => (s == null || s === "" || !Number.isF
 const settled = <T>(r: PromiseSettledResult<T>): T | null => (r.status === "fulfilled" ? r.value : null);
 
 async function desk(env: Env, mint: string) {
-  const [infoR, tokenR, poolsR, chainR] = await Promise.allSettled([
+  const pro = env.CG_PLAN === "pro";
+  const [infoR, tokenR, poolsR, chainR, holdersR] = await Promise.allSettled([
     cg<any>(env, `/onchain/networks/solana/tokens/${mint}/info`),
     cg<any>(env, `/onchain/networks/solana/tokens/${mint}`),
     cg<{ data: RawPool[] }>(env, `/onchain/networks/solana/tokens/${mint}/pools?page=1`),
     readMint(env, mint),
+    // Analyst plan only; Solana answers up to 40, and 20 is plenty for a phone screen.
+    pro ? cg<unknown>(env, `/onchain/networks/solana/tokens/${mint}/top_holders?holders=20`) : Promise.resolve(null),
   ]);
   const info = settled(infoR)?.data?.attributes;
   const token = settled(tokenR)?.data?.attributes;
@@ -226,7 +229,8 @@ async function desk(env: Env, mint: string) {
   if (!chain) notChecked.push("the mint's switches on chain");
   if (!info) notChecked.push("holders and creator");
   else if (!info.holders?.distribution_percentage) notChecked.push("holder concentration (CoinGecko has none yet)");
-  notChecked.push(env.CG_PLAN === "pro" ? "" : "named top holders (not in our CoinGecko plan yet)");
+  const topHolders = pro ? normalizeHolders(settled(holdersR)) : null;
+  notChecked.push(!pro ? "named top holders (not in our CoinGecko plan yet)" : topHolders ? "" : "named top holders");
 
   return {
     token: {
@@ -246,6 +250,7 @@ async function desk(env: Env, mint: string) {
     team: [chain?.mintAuthority, chain?.freezeAuthority, info?.developer_address].filter((a): a is string => !!a),
     pools,
     gaps: pools ? priceGaps(pools) : null,
+    topHolders,
     notChecked: notChecked.filter(Boolean),
     at: new Date().toISOString(),
   };

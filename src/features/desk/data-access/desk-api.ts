@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 // Types come from the server's engine so the app and the API can't drift apart (type-only: erased at build).
-import type { DepthPoint, Flow, Gaps, Pool } from '../../../../server/src/engine'
+import type { DepthPoint, Flow, Gaps, Pool, TopHolder } from '../../../../server/src/engine'
 import type {
   BuiltTx,
   ProposeAction,
@@ -55,6 +55,7 @@ export interface Desk {
   team: string[]
   pools: Pool[] | null
   gaps: Gaps | null
+  topHolders?: TopHolder[] | null // null = couldn't check; absent from servers older than the holders release
   notChecked: string[]
   at: string
 }

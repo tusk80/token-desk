@@ -19,7 +19,7 @@ import {
 } from '@/features/desk/data-access/desk-api'
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
 import { DeskFeatureTeam, TeamActionBar, useTeam } from '@/features/desk/desk-feature-team'
-import { LocksCard, VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
+import { HoldersCard, LocksCard, VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
 import {
   CoinGeckoLink,
   FindingRow,
@@ -196,6 +196,7 @@ function Loaded({
             {/* Who can move the team's tokens, and what they plan: the first thing a holder needs. */}
             <VaultCard desk={desk} team={team} vault={vault} />
             <LocksCard desk={desk} locks={locks} />
+            <HoldersCard desk={desk} vault={vault} />
             <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
           </>
         ) : segment === 'pools' ? (
