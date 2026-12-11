@@ -113,7 +113,7 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
   // A planned team move outranks everything; "no vault" is left to the desk, or every card would say it.
   const vaultSignals = d ? vaultFindings(vault.data, d, now).filter((f) => f.tone !== 'info') : []
   const signals: Finding[] = d
-    ? [...vaultSignals, ...deskFindings(d), tradeMix(d)]
+    ? [...vaultSignals, ...deskFindings(d, vault.data?.vaults), tradeMix(d)]
         .filter((f): f is Finding => !!f?.label)
         .sort(byTone)
         .slice(0, 3)

@@ -1,5 +1,6 @@
-import type { DepthResult, Desk, FlowResult, Pool } from '../data-access/desk-api'
+import type { DepthResult, Desk, FlowResult, Pool, TeamVault } from '../data-access/desk-api'
 import { pct, plural, short, usd } from './format'
+import { noticeText, vaultWeaknesses } from './vault-format'
 
 export type Segment = 'overview' | 'pools' | 'flow' | 'team'
 // warn: act on it; unknown: we couldn't tell; info: worth knowing; ok: checked and fine.
@@ -71,7 +72,7 @@ export function extensionFindings(desk: Desk): Finding[] {
 }
 
 // What the desk call alone says: enough for the home cards, without reading trades.
-export function deskFindings(desk: Desk): Finding[] {
+export function deskFindings(desk: Desk, vaults: TeamVault[] = []): Finding[] {
   const out: Finding[] = []
   const g = desk.gaps
   if (desk.pools) {
@@ -105,29 +106,48 @@ export function deskFindings(desk: Desk): Finding[] {
         tone: 'ok',
       })
   }
-  const c = desk.chain
-  if (c) {
-    out.push(
-      c.mintAuthority
-        ? {
-            go: 'team',
-            label: 'Can print more',
-            text: `Wallet ${short(c.mintAuthority)} can still print more`,
-            tone: 'warn',
-          }
-        : { go: 'team', label: 'Supply fixed', text: 'Nobody can print more: supply is fixed', tone: 'ok' },
-      c.freezeAuthority
-        ? {
-            go: 'team',
-            label: 'Can freeze',
-            text: `Wallet ${short(c.freezeAuthority)} can freeze holders`,
-            tone: 'warn',
-          }
-        : { go: 'team', label: 'No freeze', text: 'Nobody can freeze holders', tone: 'ok' },
-      ...extensionFindings(desk),
-    )
-  }
+  out.push(...switchFindings(desk, vaults), ...extensionFindings(desk))
   return out
+}
+
+// Who can print more or freeze holders. A switch in the token's own team vault answers to its approvals and notice,
+// as the vault card says, so it only warns when that vault is weak.
+export function switchFindings(desk: Desk, vaults: TeamVault[] = []): Finding[] {
+  const c = desk.chain
+  if (!c) return []
+  const one = (holder: string | null, can: string, label: string, none: Finding): Finding => {
+    if (!holder) return none
+    const v = vaults.find((x) => x.vault === holder)
+    if (!v) return { go: 'team', label, text: `Wallet ${short(holder)} can ${can}`, tone: 'warn' }
+    const weak = vaultWeaknesses(v)
+    return weak.length
+      ? {
+          go: 'team',
+          label,
+          text: `The team vault ${short(holder)} can ${can}, but ${weak.join(' and ')}`,
+          tone: 'warn',
+        }
+      : {
+          go: 'team',
+          label: `${label}: team vault`,
+          text: `Only the team vault ${short(holder)} can ${can}, after ${v.threshold} of ${v.members.length} approvals and ${noticeText(v.noticeSec)} of notice`,
+          tone: 'ok',
+        }
+  }
+  return [
+    one(c.mintAuthority, 'print more', 'Can print more', {
+      go: 'team',
+      label: 'Supply fixed',
+      text: 'Nobody can print more: supply is fixed',
+      tone: 'ok',
+    }),
+    one(c.freezeAuthority, 'freeze holders', 'Can freeze', {
+      go: 'team',
+      label: 'No freeze',
+      text: 'Nobody can freeze holders',
+      tone: 'ok',
+    }),
+  ]
 }
 
 // Trade counts from CoinGecko's pool stats: counts, not dollars, so it says "more sells", never "net selling".

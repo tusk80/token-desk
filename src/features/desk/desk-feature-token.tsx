@@ -16,10 +16,13 @@ import {
   type Desk,
   type DepthResult,
   type FlowResult,
+  type TeamVault,
+  type VaultLookup,
 } from '@/features/desk/data-access/desk-api'
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
+import { vaultFindings } from '@/features/desk/ui/vault-format'
 import { DeskFeatureTeam, TeamActionBar, useTeam } from '@/features/desk/desk-feature-team'
-import { HoldersCard, LocksCard, VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
+import { HoldersCard, LocksCard, useNowSec, VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
 import {
   CoinGeckoLink,
   FindingRow,
@@ -41,6 +44,7 @@ import {
   flowFindings,
   inPools,
   poolMoney,
+  switchFindings,
   type Finding,
   type Segment,
 } from '@/features/desk/ui/findings'
@@ -194,7 +198,7 @@ function Loaded({
         {segment === 'overview' ? (
           <>
             {/* The market first, then who can move the team's tokens and what they plan. */}
-            <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} />
+            <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} vault={vault.data} />
             <VaultCard desk={desk} team={team} vault={vault} />
             <LocksCard desk={desk} locks={locks} />
             <HoldersCard desk={desk} vault={vault} />
@@ -210,7 +214,7 @@ function Loaded({
             </Panel>
             <VaultCard desk={desk} team={team} vault={vault} />
             {team.active ? <VaultTeam desk={desk} team={team} vault={vault} /> : null}
-            <Switches desk={desk} />
+            <Switches desk={desk} vaults={vault.data?.vaults} />
           </>
         )}
         <View className="items-center">
@@ -265,15 +269,20 @@ function Overview({
   flow,
   go,
   hasPools,
+  vault,
 }: {
   depth: Depth
   desk: Desk
   flow: Flow
   go: (s: Segment) => void
   hasPools: boolean
+  vault?: VaultLookup
 }) {
+  const now = useNowSec()
   const items: Finding[] = [
-    ...deskFindings(desk),
+    // A planned team move or a weak vault goes up with the rest; the vault card below has the detail.
+    ...vaultFindings(vault, desk, now).filter((f) => f.tone === 'warn'),
+    ...deskFindings(desk, vault?.vaults),
     ...(flow.data && flow.isError
       ? [
           {
@@ -739,7 +748,7 @@ function CostCard({ depth }: { depth: DepthResult }) {
   )
 }
 
-function Switches({ desk }: { desk: Desk }) {
+function Switches({ desk, vaults }: { desk: Desk; vaults?: TeamVault[] }) {
   const c = desk.chain
   return (
     <Panel title="The token’s switches">
@@ -747,20 +756,9 @@ function Switches({ desk }: { desk: Desk }) {
         <Muted>Couldn’t read the mint from the chain.</Muted>
       ) : (
         <>
-          <Line
-            good={!c.mintAuthority}
-            text={
-              c.mintAuthority
-                ? `Wallet ${short(c.mintAuthority)} can still print more`
-                : 'Nobody can print more: supply is fixed'
-            }
-          />
-          <Line
-            good={!c.freezeAuthority}
-            text={
-              c.freezeAuthority ? `Wallet ${short(c.freezeAuthority)} can freeze holders` : 'Nobody can freeze holders'
-            }
-          />
+          {switchFindings(desk, vaults).map((f) => (
+            <Line good={f.tone === 'ok'} key={f.text} text={f.text} />
+          ))}
           {extensionFindings(desk).map((f) => (
             <FindingRow finding={f} key={f.text} />
           ))}
