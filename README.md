@@ -180,7 +180,8 @@ Android app (Expo, official template)  ──>  Token Desk API (Cloudflare Worke
 - `server/src/vault.ts`: building Squads transactions and reading vaults and proposals into plain words.
 - `server/src/locks.ts`: decoding Streamflow and Jupiter Lock accounts.
 - `server/src/index.ts`: `/api/desk`, `/api/vault`, `/api/locks`, `/api/flow`, `/api/depth`, `/api/buyback`, the
-  read-only `/rpc` proxy, and `/api/try` (devnet copy only) for free test tokens.
+  read-only `/rpc` proxy, `/api/try` (devnet copy only) for free test tokens, and `/.well-known/assetlinks.json`, which
+  lets wallets check that the app asking them to sign is really Token Desk.
 - `src/features/desk/`: the desk, the vault and team screens, and alerts in the app.
 
 The phone sends its Solana reads through `/rpc` because some phone networks can't resolve public RPC hosts, which

@@ -9,8 +9,9 @@ import { useEffect, useRef, type PropsWithChildren, type ReactNode } from 'react
 import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { createClusterProps } from '@/features/cluster/data-access/create-cluster-props'
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
+import { APP_IDENTITY_URI } from '@/features/wallet/util/create-sign-in-payload'
 
-const identity: AppIdentity = { name: 'Token Desk', uri: 'token-desk://token-desk' }
+const identity: AppIdentity = { name: 'Token Desk', uri: APP_IDENTITY_URI }
 const queryClient = new QueryClient()
 const clusterConfig = createClusterProps()
 

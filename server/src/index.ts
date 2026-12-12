@@ -574,6 +574,21 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" },
   });
 
+// The app names this server as its identity, and wallets check this file to know the app asking them to sign
+// is really Token Desk (signed with this key), not a copy. Fake Wallet waits only 1 s for it, so it's a constant.
+const ASSET_LINKS = [
+  {
+    relation: ["delegate_permission/common.handle_all_urls"],
+    target: {
+      namespace: "android_app",
+      package_name: "com.tokendesk.app",
+      // shortcut: only the key the emulator's dev build is signed with; check the judge APK and the dApp Store
+      // release build with apksigner, and add their keys if they differ.
+      sha256_cert_fingerprints: ["7B:4B:15:EF:19:CA:3E:B3:A8:9A:5C:06:D8:22:30:F2:50:D4:BB:34:16:11:C1:B9:A5:0A:46:F2:A0:C6:EB:5D"],
+    },
+  },
+];
+
 // Devnet only: a free test token for anyone, judges included, to try team vaults with their own wallet. The
 // devnet copy pays for it with a throwaway devnet key; the mainnet server has no key and no such endpoint.
 // shortcut: no per-wallet limit; each try costs the key about 0.03 devnet SOL. Add one if the key runs dry.
@@ -620,6 +635,9 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/rpc" && req.method === "POST") return rpcProxy(req, env);
     if (url.pathname === "/api/try" && req.method === "POST") return tryToken(req, env);
+    // Exactly "application/json": the wallets' verifier rejects any charset suffix.
+    if (url.pathname === "/.well-known/assetlinks.json")
+      return new Response(JSON.stringify(ASSET_LINKS), { headers: { "content-type": "application/json" } });
     const mint = url.searchParams.get("mint");
     if (!url.pathname.startsWith("/api/")) return json({ name: "Token Desk API", data: "CoinGecko API, Solana, Jupiter" });
     if (!isAddress(mint)) return json({ error: "That isn’t a Solana token address." }, 400);

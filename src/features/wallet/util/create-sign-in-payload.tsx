@@ -3,7 +3,10 @@ import { Account, type SignInPayload, type SolanaClusterId } from '@wallet-ui/re
 import * as Linking from 'expo-linking'
 import { WalletSignInSession } from '@/features/wallet/util/create-sign-in-session'
 
-export const APP_DOMAIN = 'token-desk'
+// Wallets verify the app against /.well-known/assetlinks.json on this host, so it's the deployed
+// mainnet server, not EXPO_PUBLIC_API_URL (a local http address in development can't be verified).
+export const APP_DOMAIN = 'token-desk.tester80.workers.dev'
+export const APP_IDENTITY_URI = `https://${APP_DOMAIN}`
 export const APP_URI = Linking.createURL('/')
 export const EXPIRES_AT_SECONDS = 60
 
