@@ -744,7 +744,7 @@ function CostCard({ depth }: { depth: DepthResult }) {
       >
         <CostChart points={depth.points} />
       </Chart>
-      <Muted>Price impact on the best route, from live Jupiter quotes, compared with a $100 trade.</Muted>
+      <Muted>Price impact on the best route, compared with a $100 trade. Live quotes powered by Jupiter.</Muted>
     </View>
   )
 }

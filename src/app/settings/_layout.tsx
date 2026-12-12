@@ -35,10 +35,10 @@ export default function SettingsLayout() {
               foregroundColor={foregroundColor}
               icon="server-outline"
               tintColor={tintColor}
-              title="Cluster"
+              title="Network"
             />
           ),
-          title: 'Cluster',
+          title: 'Network',
         }}
       />
     </Stack>

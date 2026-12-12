@@ -434,13 +434,12 @@ export function VaultTeam({ desk, team, vault }: { desk: Desk; team: Team; vault
 }
 
 const NOTICES: [number, string][] = [
-  [600, '10 min (test run)'],
   [3600, '1 hour'],
   [86_400, '24 hours'],
   [7 * 86_400, '7 days'],
 ]
-// On devnet a minute is enough to watch the whole flow, a judge's included.
-const DEVNET_NOTICES: [number, string][] = [[60, '1 min (devnet test)'], ...NOTICES]
+// Short notices protect no one, so they're test-network only; a minute is enough to watch the whole flow.
+const DEVNET_NOTICES: [number, string][] = [[60, '1 min (test)'], [600, '10 min (test)'], ...NOTICES]
 
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   return (

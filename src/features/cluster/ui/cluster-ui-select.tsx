@@ -39,12 +39,12 @@ export function ClusterUiSelect({
       value={{ label: activeCluster.label, value: activeCluster.id }}
     >
       <Select.Trigger className={triggerClassName}>
-        <Select.Value placeholder="Select cluster" />
+        <Select.Value placeholder="Select network" />
       </Select.Trigger>
       <Select.Portal>
         <Select.Overlay />
         <Select.Content align="start" placement="bottom" presentation="popover" width={contentWidth}>
-          <Select.ListLabel>Cluster</Select.ListLabel>
+          <Select.ListLabel>Network</Select.ListLabel>
           {clusters.map((cluster) => (
             <Select.Item
               className={!cluster.isEnabled ? 'opacity-50' : undefined}
@@ -59,10 +59,10 @@ export function ClusterUiSelect({
               </View>
             </Select.Item>
           ))}
-          <Select.Item label="Cluster settings" value={CLUSTER_SETTINGS_VALUE}>
+          <Select.Item label="Network settings" value={CLUSTER_SETTINGS_VALUE}>
             <View className="flex-1 gap-1">
               <Select.ItemLabel />
-              <Select.ItemDescription>Manage clusters in Settings</Select.ItemDescription>
+              <Select.ItemDescription>Open the network page in Settings</Select.ItemDescription>
             </View>
           </Select.Item>
         </Select.Content>

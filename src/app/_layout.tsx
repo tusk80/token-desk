@@ -63,15 +63,8 @@ function AppTabs() {
           title: 'Wallet',
         }}
       />
-      <Tabs.Screen
-        name="tools"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'construct' : 'construct-outline'} size={size} />
-          ),
-          title: 'Tools',
-        }}
-      />
+      {/* The template's sign-a-message demos; the desk's Team segment does the real signing. */}
+      <Tabs.Screen name="tools" options={{ href: null }} />
       <Tabs.Screen
         name="settings"
         options={{

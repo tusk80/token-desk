@@ -17,7 +17,14 @@ import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
-import { apiUrl, refreshDesk, solscanQuery, type Desk, type VaultLookup } from '@/features/desk/data-access/desk-api'
+import {
+  apiCluster,
+  apiUrl,
+  refreshDesk,
+  solscanQuery,
+  type Desk,
+  type VaultLookup,
+} from '@/features/desk/data-access/desk-api'
 import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
 import { confirmSignature } from '@/features/desk/util/confirm-signature'
@@ -185,6 +192,8 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
   const { mutedColor } = useTheme()
   const canBurn = desk.chain?.decimals != null && !!balance.data && balance.data.raw > 0n
   const switches = team.roles.filter((r) => r !== 'creator (CoinGecko)')
+  // Jupiter routes only mainnet tokens; on devnet the button could only fail.
+  const canBuy = apiCluster() !== 'solana:devnet'
   const open = (s: Sheet) => setSheet(s)
   const close = () => setSheet(null)
   const title = {
@@ -199,20 +208,26 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
         {/* The outcome of a trade stays in view even if the sheet was closed while it ran. */}
         {sheet ? null : <Status skip={PANEL_ACTIONS} team={team} />}
         <View className="flex-row gap-2">
-          <View className="flex-1">
-            <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
-              <Button.Label>Buy back</Button.Label>
-            </Button>
-          </View>
+          {canBuy ? (
+            <View className="flex-1">
+              <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
+                <Button.Label>Buy back</Button.Label>
+              </Button>
+            </View>
+          ) : null}
           {canBurn ? (
-            <Button isDisabled={!!team.busy} onPress={() => open('burn')} variant="secondary">
-              <Button.Label>Burn</Button.Label>
-            </Button>
+            <View className={canBuy ? undefined : 'flex-1'}>
+              <Button isDisabled={!!team.busy} onPress={() => open('burn')} variant="secondary">
+                <Button.Label>Burn</Button.Label>
+              </Button>
+            </View>
           ) : null}
           {switches.length ? (
-            <Button isDisabled={!!team.busy} onPress={() => open('giveup')} variant="secondary">
-              <Button.Label>Give up</Button.Label>
-            </Button>
+            <View className={canBuy ? undefined : 'flex-1'}>
+              <Button isDisabled={!!team.busy} onPress={() => open('giveup')} variant="secondary">
+                <Button.Label>Give up</Button.Label>
+              </Button>
+            </View>
           ) : null}
         </View>
       </View>
@@ -359,7 +374,7 @@ function Buyback({ desk, disabled, run }: { desk: Desk; disabled: boolean; run: 
         <Button.Label>Buy back with {sol || '0'} SOL</Button.Label>
       </Button>
       <Text className={`text-xs leading-4 ${SUB}`}>
-        Routed through Jupiter. You see the amount and price impact before your wallet is asked to sign.
+        Powered by Jupiter. You see the amount and price impact before your wallet is asked to sign.
       </Text>
     </View>
   )

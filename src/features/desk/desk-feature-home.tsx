@@ -58,9 +58,9 @@ export function DeskFeatureHome() {
         <View className="flex-row items-start gap-2">
           <Ionicons color={isDark ? '#34D399' : '#059669'} name="lock-closed" size={14} style={{ marginTop: 2 }} />
           <Text className={`flex-1 text-sm leading-5 ${SUB}`}>
-            No sign-up, no keys. Your wallet’s keys never leave Phantom and you approve every action there. Our server
-            reads public data and builds transactions for your wallet to check; it can’t sign for you or move anything
-            of yours.
+            No sign-up, no keys. Your keys stay in your wallet app and you approve every action there. Our server reads
+            public data and builds transactions for your wallet to check; it can’t sign for you or move anything of
+            yours.
           </Text>
         </View>
       </View>
