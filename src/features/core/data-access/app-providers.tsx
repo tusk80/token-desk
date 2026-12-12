@@ -11,7 +11,7 @@ import { createClusterProps } from '@/features/cluster/data-access/create-cluste
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
 import { APP_IDENTITY_URI } from '@/features/wallet/util/create-sign-in-payload'
 
-const identity: AppIdentity = { name: 'Token Desk', uri: APP_IDENTITY_URI }
+const identity: AppIdentity = { icon: 'icon.png', name: 'Token Desk', uri: APP_IDENTITY_URI }
 const queryClient = new QueryClient()
 const clusterConfig = createClusterProps()
 
