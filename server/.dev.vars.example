@@ -8,3 +8,6 @@ CG_PLAN=demo
 # Devnet copy only (wrangler --env devnet, .dev.vars.devnet locally): a throwaway devnet keypair as a JSON byte
 # array that pays for free test tokens (/api/try). Never a mainnet key.
 # DEVNET_FAUCET_KEY=
+# Optional, free at portal.jup.ag. Set, the server uses Jupiter's main API; unset, the keyless lite API, whose rate
+# limit Jupiter keeps lowering, so trade costs and buybacks fail more often when it's busy.
+# JUP_API_KEY=

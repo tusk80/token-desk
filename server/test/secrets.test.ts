@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { keyedRpc, redact } from "../src/index";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { jup, keyedRpc, redact } from "../src/index";
 
 const key = "0f8e7d6c-1234-4abc-9def-001122334455";
 const env = (rpc?: string) => ({ CG_API_KEY: "CG-secretsecret123", JUP_API: "x", SOLANA_RPC_URL: rpc }) as any;
@@ -25,4 +25,27 @@ describe("SOLANA_RPC_URL", () => {
     expect(keyedRpc(env("http://insecure.example"))).toBeNull();
     expect(keyedRpc(env(undefined))).toBeNull();
   });
+});
+
+describe("JUP_API_KEY", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const seen = () => {
+    const f = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", f);
+    return f;
+  };
+
+  it("sends the key to Jupiter's main API, keeping the request's own headers", async () => {
+    const f = seen();
+    await jup({ JUP_API: "https://lite-api.jup.ag/swap/v1", JUP_API_KEY: "jup-secret-key" } as any, "/swap", { method: "POST", headers: { "content-type": "application/json" } });
+    expect(f).toHaveBeenCalledWith("https://api.jup.ag/swap/v1/swap", expect.objectContaining({ method: "POST", headers: { "content-type": "application/json", "x-api-key": "jup-secret-key" } }));
+  });
+
+  it("uses the keyless API without one", async () => {
+    const f = seen();
+    await jup({ JUP_API: "https://lite-api.jup.ag/swap/v1" } as any, "/quote?x=1");
+    expect(f).toHaveBeenCalledWith("https://lite-api.jup.ag/swap/v1/quote?x=1", {});
+  });
+
+  it("scrubs the key from logs", () => expect(redact({ ...env(), JUP_API_KEY: "jup-secret-key" }, "bad jup-secret-key")).toBe("bad <secret>"));
 });

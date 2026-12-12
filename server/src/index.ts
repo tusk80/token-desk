@@ -38,7 +38,8 @@ interface Env {
   CG_API_KEY: string;
   CG_PLAN?: string;
   SOLANA_RPC_URL?: string; // secret when keyed (Helius); unset = public node
-  JUP_API: string;
+  JUP_API: string; // the keyless lite API, used when JUP_API_KEY isn't set
+  JUP_API_KEY?: string; // secret, free at portal.jup.ag: Jupiter keeps cutting the keyless API's rate limit
   CLUSTER?: string; // "devnet" for the test copy (wrangler env devnet); unset = mainnet
   // Devnet copy only: a throwaway devnet key (JSON byte array) that pays for test tokens. Devnet SOL has no value.
   DEVNET_FAUCET_KEY?: string;
@@ -114,7 +115,7 @@ export function keyedRpc(env: Env): string | null {
 // Secrets never reach a log line: error messages can quote a URL that holds a key.
 export function redact(env: Env, message: string): string {
   let out = message;
-  for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY]) if (secret && secret.length >= 8) out = out.split(secret.trim()).join("<secret>");
+  for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY, env.JUP_API_KEY]) if (secret && secret.length >= 8) out = out.split(secret.trim()).join("<secret>");
   return out.replace(/https?:\/\/\S+/g, "<url>").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
 }
 
@@ -269,10 +270,15 @@ async function flow(env: Env, mint: string, pools: string[]) {
 
 type Quote = { out: string } | { status: "no route" | "failed" };
 
+export function jup(env: Env, path: string, init: RequestInit = {}) {
+  if (!env.JUP_API_KEY) return fetch(`${env.JUP_API}${path}`, init);
+  return fetch(`https://api.jup.ag/swap/v1${path}`, { ...init, headers: { ...(init.headers as Record<string, string>), "x-api-key": env.JUP_API_KEY } });
+}
+
 // Only a 400 means Jupiter found no route; a 429, a 5xx or a network error means we don't know.
 async function jupQuote(env: Env, input: string, output: string, amount: bigint): Promise<Quote> {
   try {
-    const res = await fetch(`${env.JUP_API}/quote?inputMint=${input}&outputMint=${output}&amount=${amount}&slippageBps=100`);
+    const res = await jup(env, `/quote?inputMint=${input}&outputMint=${output}&amount=${amount}&slippageBps=100`);
     if (res.status === 400) return { status: "no route" };
     const out = res.ok ? ((await res.json()) as { outAmount?: string }).outAmount : undefined;
     return out ? { out } : { status: "failed" };
@@ -314,10 +320,10 @@ const SOL = "So11111111111111111111111111111111111111112";
 
 // An unsigned SOL -> token swap for the team's own wallet; the phone signs it, we never can.
 async function buyback(env: Env, mint: string, wallet: string, lamports: bigint) {
-  const q = await fetch(`${env.JUP_API}/quote?inputMint=${SOL}&outputMint=${mint}&amount=${lamports}&slippageBps=100`);
+  const q = await jup(env, `/quote?inputMint=${SOL}&outputMint=${mint}&amount=${lamports}&slippageBps=100`);
   const quote: any = await q.json();
   if (!q.ok || quote.error) throw new UpstreamError(400, "no route");
-  const s = await fetch(`${env.JUP_API}/swap`, {
+  const s = await jup(env, "/swap", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ quoteResponse: quote, userPublicKey: wallet, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true }),

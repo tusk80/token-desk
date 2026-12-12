@@ -29,7 +29,7 @@ Token Desk never asks for a seed phrase or a private key, and there is no sign-u
 Solflare or the Seeker wallet) through Mobile Wallet Adapter. The wallet keeps the keys and shows you each transaction
 before you approve it. Signing in as the team is a message signature: it costs nothing and sends nothing.
 
-The server keeps the app's API keys (CoinGecko, and a Solana RPC key) because the hackathon rules say they can't ship
+The server keeps the app's API keys (CoinGecko, a Solana RPC key, and optionally a Jupiter key) because the hackathon rules say they can't ship
 inside the APK. It can't sign for you, send anything from your wallet, or hold your funds. There are two copies:
 the mainnet server holds no Solana key at all, and the devnet copy holds one throwaway devnet key that pays for free
 test tokens (devnet tokens and SOL have no value). This is everything they receive:
@@ -182,6 +182,9 @@ Android app (Expo, official template)  ──>  Token Desk API (Cloudflare Worke
 - `server/src/index.ts`: `/api/desk`, `/api/vault`, `/api/locks`, `/api/flow`, `/api/depth`, `/api/buyback`, the
   read-only `/rpc` proxy, `/api/try` (devnet copy only) for free test tokens, and `/.well-known/assetlinks.json`, which
   lets wallets check that the app asking them to sign is really Token Desk.
+- `server/public/`: the icon wallets show when the app asks to connect, and the
+  [terms](https://token-desk.tester80.workers.dev/terms) and [privacy](https://token-desk.tester80.workers.dev/privacy)
+  pages, also linked from Settings.
 - `src/features/desk/`: the desk, the vault and team screens, and alerts in the app.
 
 The phone sends its Solana reads through `/rpc` because some phone networks can't resolve public RPC hosts, which
@@ -200,7 +203,7 @@ npm install
 cp .dev.vars.example .dev.vars   # put your CoinGecko key in it, and a keyed Solana RPC URL if you have one
 npm test                          # unit tests
 npm run dev                       # http://127.0.0.1:8787
-# deploy: npx wrangler deploy, then npx wrangler secret put CG_API_KEY and SOLANA_RPC_URL
+# deploy: npx wrangler deploy, then npx wrangler secret put CG_API_KEY and SOLANA_RPC_URL (and JUP_API_KEY if you have one)
 # devnet copy: npx wrangler deploy --env devnet, with its own SOLANA_RPC_URL and DEVNET_FAUCET_KEY secrets
 ```
 
