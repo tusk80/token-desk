@@ -100,7 +100,8 @@ export function useTeam(desk: Desk) {
           statement: `Open the ${token.symbol || token.name} desk as its team.`,
         }),
       )
-      if (out.account.address !== acc.address) throw new Error('The wallet signed in with a different account.')
+      // A wallet may answer with another account than the one connected before (Fake Wallet keeps one per
+      // network); who signed is who's signed in, and `active` below still needs it to be the connected account.
       setSignedIn(out.account.address)
       return { ok: true, text: 'Signed in. Nothing was sent and nothing was spent.' }
     })
