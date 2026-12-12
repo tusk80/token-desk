@@ -31,8 +31,8 @@ every transaction there.</p>
 </ul>
 
 <h2>What our server sees</h2>
-<p>The app talks to one server, <code>token-desk.tester80.workers.dev</code> (and a copy for the devnet test network).
-To answer the app, it receives:</p>
+<p>The app gets its data from one server, <code>token-desk.tester80.workers.dev</code> (and a copy for the devnet test
+network). Token pictures are the one exception, see below. To answer the app, the server receives:</p>
 <ul>
   <li>the address of each token you open or star;</li>
   <li>your public wallet address when you ask about it: your balance, a team vault you're in, a buyback or vault
@@ -45,8 +45,12 @@ with keys removed, which can include a token address.</p>
 <h2>Who else is involved</h2>
 <ul>
   <li>Cloudflare runs the server and, like any host, handles your IP address.</li>
-  <li>The server asks CoinGecko, Solana data providers and Jupiter (for buybacks) for data on the app's behalf. They see our server's requests, which can include a token or wallet address. They don't see your IP
-    address.</li>
+  <li>Token pictures load straight from the image host CoinGecko names for each token, which sees your IP address and
+    which picture was asked for.</li>
+  <li>The server asks CoinGecko, Solana data providers and Jupiter (for buybacks) for data on the app's behalf. It sends
+    them only what the request needs, such as a token or wallet address, and passes on nothing else from your
+    phone.</li>
+  <li>Links you tap, such as Solscan or GeckoTerminal, open in your browser.</li>
   <li>Your wallet app has its own privacy policy.</li>
   <li>Everything you approve goes on the Solana blockchain, which is public and permanent.</li>
 </ul>
