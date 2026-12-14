@@ -91,10 +91,10 @@ export function useTeam(desk: Desk) {
   // Free and sends nothing: Sign In With Solana proves this phone controls the wallet.
   const signIn = () =>
     run('signin', async () => {
-      const acc = account ?? (await wallet.connect())
+      // One wallet visit: a connect followed at once by a sign-in got the second one cancelled on first use.
       const out = await wallet.signIn(
         createSignInPayload({
-          account: acc,
+          account,
           cluster: cluster.id,
           session: createSignInSession(),
           statement: `Open the ${token.symbol || token.name} desk as its team.`,

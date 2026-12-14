@@ -16,7 +16,8 @@ export function createSignInPayload({
   session,
   statement,
 }: {
-  account: Account
+  // Optional: without it the wallet connects and signs in one visit and picks the account itself.
+  account?: Account
   cluster: SolanaClusterId
   session: WalletSignInSession
   statement: string
@@ -25,7 +26,7 @@ export function createSignInPayload({
   const uri = APP_URI
 
   return {
-    address: account.address.toString(),
+    address: account?.address.toString(),
     chainId: cluster,
     domain: APP_DOMAIN,
     expirationTime: new Date(session.issuedAt.getTime() + EXPIRES_AT_SECONDS * 1000).toISOString(),

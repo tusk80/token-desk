@@ -44,6 +44,13 @@
       "expo-font",
       "expo-background-task",
       [
+        "expo-notifications",
+        {
+          "color": "#208AEF",
+          "icon": "./assets/images/notification-icon.png"
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {
