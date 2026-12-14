@@ -16,7 +16,8 @@ Made for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tai
 Seeker Mobile Apps track. It was built during the hackathon, after 1 December 2026, starting from the official Solana
 Mobile template `expo-kit-wallet`. The first commit in this repository is the unmodified template.
 
-- APK: _GitHub release link, added before submission_
+- APK: [token-desk-1.0.0.apk](https://github.com/tusk80/token-desk/releases/download/v1.0.0/token-desk-1.0.0.apk)
+  from the [v1.0.0 release](https://github.com/tusk80/token-desk/releases/tag/v1.0.0), which also says how to try it
 - Demo video: _link, added before submission_
 - API server: https://token-desk.tester80.workers.dev (mainnet) and https://token-desk-devnet.tester80.workers.dev
   (devnet, for trying vaults with free test tokens)
