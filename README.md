@@ -21,7 +21,15 @@ Mobile template `expo-kit-wallet`. The first commit in this repository is the un
 - API server: https://token-desk.tester80.workers.dev (mainnet) and https://token-desk-devnet.tester80.workers.dev
   (devnet, for trying vaults with free test tokens)
 
-Screenshots: _added before submission_
+<p>
+  <img src="docs/screenshots/1-desk.png" width="200" alt="A token's desk: market cap, holders, pools and what needs attention" />
+  <img src="docs/screenshots/2-trade-cost.png" width="200" alt="What a $1K, $10K and $50K trade would cost, from live Jupiter quotes" />
+  <img src="docs/screenshots/3-team-vault.png" width="200" alt="A team vault with a proposed move and its countdown" />
+  <img src="docs/screenshots/4-alert.png" width="200" alt="A background alert about a starred token" />
+</p>
+
+Taken from the release APK on an emulator with Fake Wallet: a token's desk, what a big trade would cost, a team vault on
+devnet with a move waiting out its notice, and a background alert.
 
 ## Keys and privacy
 
