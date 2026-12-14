@@ -27,6 +27,7 @@ import {
   isOpen,
   noticeText,
   proposalText,
+  RUN_MARGIN_SEC,
   shareText,
   statusText,
   vaultSummary,
@@ -143,8 +144,8 @@ export function HoldersCard({ desk, vault }: { desk: Desk; vault: Vault }) {
             )
           })}
           <Muted>
-            The {plural(list.length, 'largest holder', 'largest holders')} from CoinGecko. “Team” tags come from who
-            holds the switches, who created the token, and its team vault.
+            The {plural(Math.min(list.length, 10), 'largest holder', 'largest holders')} from CoinGecko. “Team” tags
+            come from who holds the switches, who created the token, and its team vault.
           </Muted>
         </>
       )}
@@ -338,7 +339,7 @@ function ProposalRow({
   const open = isOpen(p)
   const me = team?.signedIn ?? ''
   const voted = p.approvals.includes(me) || p.rejections.includes(me)
-  const canRun = p.status === 'approved' && (p.readyAt ?? Infinity) <= now
+  const canRun = p.status === 'approved' && (p.readyAt ?? Infinity) + RUN_MARGIN_SEC <= now
   const moving = p.actions.some((a) => a.kind === 'move')
   const sym = desk.token.symbol
 
@@ -465,7 +466,8 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
   const [others, setOthers] = useState<string[]>([])
   const [draft, setDraft] = useState('')
   const [threshold, setThreshold] = useState(2)
-  const [notice, setNotice] = useState(86_400)
+  // A vault's rules are fixed once made, so on devnet start at a minute: a tester who skips the chip can still run.
+  const [notice, setNotice] = useState(apiCluster() === 'solana:devnet' ? 60 : 86_400)
   const [amount, setAmount] = useState('')
   const [lockMint, setLockMint] = useState(false)
   const [lockFreeze, setLockFreeze] = useState(false)

@@ -82,8 +82,8 @@ export function DeskAlertsCard() {
         <View className="gap-3 px-4 pb-4">
           <Text className={`text-sm leading-5 ${SUB}`}>
             Your starred tokens are checked about every 30 minutes. Your phone buzzes when money leaves the pools, a new
-            pool opens, a pool drifts off price, the price moves 15% or more, or a switch changes hands. Plus a brief
-            every morning after 8:00.
+            pool opens, a pool drifts off price, the price moves 15% or more, a switch changes hands, or the team
+            proposes, approves, runs or stops a vault move. Plus a brief every morning after 8:00.
           </Text>
           <Button
             isDisabled={busy || list.length === 0}

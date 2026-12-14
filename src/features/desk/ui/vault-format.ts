@@ -4,6 +4,9 @@ import { plural, short } from './format'
 
 // A vault, a proposal and its countdown in words: one source for the desk card and the alerts.
 
+// The chain's clock can run behind the phone's, and Squads refuses a run before the chain says the notice is over.
+export const RUN_MARGIN_SEC = 15
+
 export function noticeText(sec: number) {
   if (sec === 0) return 'no notice'
   if (sec < 3600) return plural(Math.round(sec / 60), 'minute', 'minutes')
@@ -74,8 +77,8 @@ export function statusText(p: VaultProposal, v: TeamVault, nowSec: number) {
       return `${p.approvals.length} of ${v.threshold} approvals: needs ${left} more, then ${noticeText(v.noticeSec)} of notice`
     }
     case 'approved':
-      return p.readyAt != null && p.readyAt > nowSec
-        ? `Approved: can run in ${durationText(p.readyAt - nowSec)}`
+      return p.readyAt != null && p.readyAt + RUN_MARGIN_SEC > nowSec
+        ? `Approved: can run in ${durationText(p.readyAt + RUN_MARGIN_SEC - nowSec)}`
         : 'Approved: can run now'
     case 'executing':
       return 'Running'

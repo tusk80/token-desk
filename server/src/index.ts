@@ -588,8 +588,7 @@ const ASSET_LINKS = [
     target: {
       namespace: "android_app",
       package_name: "com.tokendesk.app",
-      // shortcut: only the key the emulator's dev build is signed with; check the judge APK and the dApp Store
-      // release build with apksigner, and add their keys if they differ.
+      // The key the release APKs (EAS preview builds) and the emulator dev build are signed with; checked with apksigner.
       sha256_cert_fingerprints: ["7B:4B:15:EF:19:CA:3E:B3:A8:9A:5C:06:D8:22:30:F2:50:D4:BB:34:16:11:C1:B9:A5:0A:46:F2:A0:C6:EB:5D"],
     },
   },

@@ -15,8 +15,8 @@
     "start": "expo start",
     "web": "expo start --web"
   },
-  "displayName": "Token Desk example",
-  "description": "A Solana mobile app template with Expo, React Native, Solana Kit, Mobile Wallet Adapter actions, and Uniwind.",
+  "displayName": "Token Desk",
+  "description": "A phone desk for the team behind a small Solana token: CoinGecko market data, alerts and a Squads team vault.",
   "usecase": "Mobile",
   "keywords": [
     "expo",
@@ -29,7 +29,7 @@
     "wallet-ui"
   ],
   "main": "./index.js",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "dependencies": {
     "@expo/metro-runtime": "~58.0.15",
     "@expo/vector-icons": "^15.0.2",

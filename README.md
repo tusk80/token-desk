@@ -3,7 +3,7 @@
 Token Desk is a phone desk for the team behind a small Solana token. In one place the team can see what its market is
 doing, act on it from its own wallet, and show holders what it can and can't do with its tokens.
 
-- **See the market:** every pool, which pools have drifted from the main price, what a $1K to $50K trade would cost,
+- **See the market:** its top 20 pools, which pools have drifted from the main price, what a $1K to $50K trade would cost,
   who is buying and selling, and how much of the volume is real. Built on CoinGecko's on-chain data.
 - **Act on it:** buy back the token, burn it, give up the mint or freeze switch, all signed in the team's own wallet.
 - **Show holders:** a team vault that moves team tokens only after enough approvals and a public notice period, plus
@@ -16,8 +16,8 @@ Made for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tai
 Seeker Mobile Apps track. It was built during the hackathon, after 1 December 2026, starting from the official Solana
 Mobile template `expo-kit-wallet`. The first commit in this repository is the unmodified template.
 
-- APK: [token-desk-1.0.0.apk](https://github.com/tusk80/token-desk/releases/download/v1.0.0/token-desk-1.0.0.apk)
-  from the [v1.0.0 release](https://github.com/tusk80/token-desk/releases/tag/v1.0.0), which also says how to try it
+- APK: [token-desk-1.0.1.apk](https://github.com/tusk80/token-desk/releases/download/v1.0.1/token-desk-1.0.1.apk)
+  from the [v1.0.1 release](https://github.com/tusk80/token-desk/releases/tag/v1.0.1), which also says how to try it
 - Demo video: _link, added before submission_
 - API server: https://token-desk.tester80.workers.dev (mainnet) and https://token-desk-devnet.tester80.workers.dev
   (devnet, for trying vaults with free test tokens)
@@ -65,7 +65,7 @@ want to read it or run your own copy.
 | Locks                     | Tokens held back on Streamflow and Jupiter Lock: how much, until when, and whether the maker can take them back early                                                                                                        | Lock accounts on Solana                       |
 | Top holders               | The 10 largest holders with CoinGecko's labels, the team's wallets and vault tagged, and how much the team holds outside a vault                                                                                             | CoinGecko top holders (Analyst plan)          |
 | The token's switches      | Whether anyone can still mint more or freeze holders, who holds each switch, and any Token-2022 extensions                                                                                                                   | Solana chain (`getAccountInfo`)               |
-| Pools                     | Every pool with its liquidity and volume, and any active pool 1% or more off the main pool                                                                                                                                   | CoinGecko pools for the token                 |
+| Pools                     | The top 20 pools with their liquidity and volume, and any active pool 1% or more off the main pool                                                                                                                           | CoinGecko pools for the token                 |
 | What a big trade costs    | Price impact of selling and buying $1K, $10K and $50K on the best route                                                                                                                                                      | Jupiter quotes, compared with a $100 quote    |
 | Who is buying and selling | Net flow, the biggest sellers (including those selling in slices) and the biggest buyers                                                                                                                                     | CoinGecko trades from the 3 busiest pools     |
 | How real is the volume    | Wallets that bought and sold back to flat in one pool, bots trading both ways in one block, arbitrage between pools, and trades CoinGecko marks as anomalous                                                                 | The same trades                               |
@@ -89,13 +89,13 @@ A team vault is a [Squads v4](https://squads.so) multisig, the same program many
 treasuries. Token Desk sets it up for one purpose: holding team tokens in public view. The vault holds the team's own
 tokens and the token's switches. It doesn't lock the money in the pools.
 
-| Step          | What happens                                                                                                                                                                                                     |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lock          | One transaction, one signature. It creates the vault (up to 10 members, how many approvals a move needs, a notice of up to 30 days), moves the chosen tokens in, and can hand over the mint and freeze switches. |
-| Propose       | A member plans a move: send tokens, burn them, print more (when the vault holds the mint switch), or give up a switch for good. Proposing counts as that member's approval.                                      |
-| Approve       | Other members approve or reject from their own phones. If enough members reject, the move is stopped and nothing leaves.                                                                                         |
-| Notice period | Once approved, the move waits in public for the notice period. Starred holders get a notification that it was approved and when it can run.                                                                      |
-| Run           | After the notice, any member runs it. Squads refuses an earlier run on chain (`TimeLockNotReleased`), so the countdown can't be skipped by a team that changes its mind.                                         |
+| Step          | What happens                                                                                                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lock          | One transaction, one signature. It creates the vault (up to 5 members, how many approvals a move needs, a notice of up to 7 days), moves the chosen tokens in, and can hand over the mint and freeze switches. |
+| Propose       | A member plans a move: send tokens, burn them, print more (when the vault holds the mint switch), or give up a switch for good. Proposing counts as that member's approval.                                    |
+| Approve       | Other members approve or reject from their own phones. If enough members reject, the move is stopped and nothing leaves.                                                                                       |
+| Notice period | Once approved, the move waits in public for the notice period. Starred holders get a notification that it was approved and when it can run.                                                                    |
+| Run           | After the notice, any member runs it. Squads refuses an earlier run on chain (`TimeLockNotReleased`), so the countdown can't be skipped by a team that changes its mind.                                       |
 
 What holders see on the token's desk:
 
@@ -123,7 +123,7 @@ on-chain API. The mainnet server uses the Analyst plan.
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `/onchain/networks/solana/tokens/{mint}/info`        | Name, logo, holder count and top-10 share, and the creator CoinGecko records (`developer_address`), used to find the team |
 | `/onchain/networks/solana/tokens/{mint}`             | Price, market cap, total liquidity and 24h volume. The price also sizes the depth quotes and the vault's price impact.    |
-| `/onchain/networks/solana/tokens/{mint}/pools`       | Every pool of the token: liquidity, volume, buys and sells, and each pool's price for the gap check                       |
+| `/onchain/networks/solana/tokens/{mint}/pools`       | The token's top 20 pools: liquidity, volume, buys and sells, and each pool's price for the gap check                      |
 | `/onchain/networks/solana/pools/{pool}/trades`       | Trades with the wallet behind each one (and `is_anomalous`), for the flow and volume cards                                |
 | `/onchain/networks/solana/tokens/{mint}/top_holders` | The 20 largest holders with labels and share of supply, for the Top holders card (Analyst plan)                           |
 
@@ -147,9 +147,8 @@ CoinGecko's [attribution guide](https://brand.coingecko.com/resources/attributio
 The app is the official `expo-kit-wallet` template from the Solana Mobile CLI: Expo, React Native, Solana Kit, and
 Mobile Wallet Adapter through `@wallet-ui/react-native-kit`. Every signature happens in the user's wallet.
 
-- Signing in as the team uses Sign In With Solana (`signIn`). If the wallet holds a switch or is the creator CoinGecko
-  records, the app says which. If the app is set to a different network than the token, it
-  offers to switch before asking the wallet.
+- Signing in as the team uses Sign In With Solana (`signIn`), in one wallet visit. If the wallet holds a switch or is
+  the creator CoinGecko records, the app says which.
 - Vault actions (lock, propose, approve, reject, run) are Squads v4 instructions built by the server as unsigned v0
   transactions. The phone signs and sends them with the wallet and waits for confirmation.
 - For a buyback, the server asks Jupiter for an unsigned SOL-to-token swap for the team's wallet. The phone signs and
@@ -167,7 +166,7 @@ template's `.skr` domain and Seeker Genesis Token badge on the Wallet tab are st
 
 | What                                  | How                                                                                                                                                                                                                                                                                |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server logic                          | 44 unit tests (`npm test` in `server/`): pools, quote-side tokens, flow, volume evidence, lock decoding, vault reading, top holders, log redaction                                                                                                                                 |
+| Server logic                          | 51 unit tests (`npm test` in `server/`): pools, quote-side tokens, flow, volume evidence, lock decoding, vault input checks, top holders, log redaction                                                                                                                            |
 | The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                  |
 | The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice |
 | Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                   |
@@ -196,8 +195,9 @@ Android app (Expo, official template)  ──>  Token Desk API (Cloudflare Worke
   pages, also linked from Settings.
 - `src/features/desk/`: the desk, the vault and team screens, and alerts in the app.
 
-The phone sends its Solana reads through `/rpc` because some phone networks can't resolve public RPC hosts, which
-happened during testing. Routing through the server also keeps the RPC key off the phone.
+The phone sends its token and vault reads through `/rpc` because some phone networks can't resolve public RPC hosts,
+which happened during testing. Routing through the server also keeps the RPC key off the phone. The template's `.skr`
+name and Seeker Genesis Token checks on the Wallet tab still read the public mainnet node directly.
 
 ## Run it
 
@@ -234,9 +234,13 @@ In the app, with any Mobile Wallet Adapter wallet (Solana Mobile's Fake Wallet w
 1. On the home screen, under **Try the team vault**, tap **Switch to Devnet to try it**, then **Make me a test token**.
    The devnet server makes a Token Desk Demo (TDD) token whose whole supply and both switches belong to your wallet,
    and sends 0.02 devnet SOL for fees.
-2. On the token's **Team** tab, sign in as the team, then lock some of it in a team vault. Pick the 1-minute notice
-   to watch the whole flow.
+2. On the token's **Team** tab, sign in as the team, then lock some of it in a team vault. On devnet the notice starts
+   at 1 minute, enough to watch the whole flow.
 3. Propose a move, wait out the notice, and run it. The **Overview** tab shows what holders see at each step.
+
+Approve each transaction in the wallet within about half a minute: it carries a recent blockhash that expires, and
+Fake Wallet then reports it couldn't send it. Tapping the action again builds a fresh one. Tokens you starred on mainnet show as not found while the app is on
+devnet; switch back in Settings to see them.
 
 `server/scripts/demo-token.ts` makes the same test token from the command line, for testing with several wallets.
 
