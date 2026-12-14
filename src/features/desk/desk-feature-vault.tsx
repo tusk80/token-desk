@@ -590,7 +590,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
         </>
       ) : null}
       <Text className={`text-xs font-semibold ${SUB}`}>
-        {sym} to lock{balance.data ? ` (you hold ${balance.data.ui})` : ''}
+        {sym} to lock{balance.data ? ` (you hold ${amountText(balance.data.raw, dec)})` : ''}
       </Text>
       <View className="flex-row items-center gap-2">
         <View className="flex-1">
