@@ -36,9 +36,13 @@ describe("a team that locked to itself can cancel as the recipient", () => {
     const self = fixture.streamflow.find((s) => s.expected.sender === s.expected.recipient && !s.expected.cancelableBySender)!;
     expect(decodeStreamflow(self.address, sliceOf(self.data, STREAMFLOW_QUERY.slice)).cancelable).toBe(false);
     expect(decodeStreamflow(self.address, sliceOf(withByte(self.data, 458, 1), STREAMFLOW_QUERY.slice)).cancelable).toBe(true);
-    // Someone else's recipient cancelling isn't the maker taking it back.
+    // Someone else's recipient cancelling isn't the maker taking it back...
     const other = fixture.streamflow.find((s) => s.expected.sender !== s.expected.recipient)!;
-    expect(decodeStreamflow(other.address, sliceOf(withByte(withByte(other.data, 457, 0), 458, 1), STREAMFLOW_QUERY.slice)).cancelable).toBe(false);
+    const flags = (cancelByRecipient: number, transferBySender: number) => withByte(withByte(withByte(other.data, 457, 0), 458, cancelByRecipient), 460, transferBySender);
+    expect(decodeStreamflow(other.address, sliceOf(flags(1, 0), STREAMFLOW_QUERY.slice)).cancelable).toBe(false);
+    // ...unless the sender may hand the stream to a new recipient: itself, which can then cancel.
+    expect(decodeStreamflow(other.address, sliceOf(flags(1, 1), STREAMFLOW_QUERY.slice)).cancelable).toBe(true);
+    expect(decodeStreamflow(other.address, sliceOf(flags(0, 1), STREAMFLOW_QUERY.slice)).cancelable).toBe(false);
   });
 
   it("Jupiter Lock: cancel mode 2 (recipient) counts when maker and recipient are the same wallet", () => {

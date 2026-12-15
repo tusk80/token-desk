@@ -17,6 +17,15 @@ describe("secrets stay out of logs", () => {
   it("scrubs a secret that was set to the bare key", () => {
     expect(redact(env(key), `Invalid URL: ${key}`)).toBe("Invalid URL: <secret>");
   });
+
+  it("scrubs the devnet faucet key, even set with a trailing newline", () => {
+    const faucet = JSON.stringify(Array.from({ length: 64 }, (_, i) => (i * 37) % 256)); // made up, in the key's shape
+    expect(redact({ ...env(), DEVNET_FAUCET_KEY: `${faucet}\n` }, `bad key ${faucet}`)).toBe("bad key <secret>");
+  });
+
+  it("leaves a message alone when a secret is set to whitespace only", () => {
+    expect(redact(env("          "), "plain message")).toBe("plain message");
+  });
 });
 
 describe("SOLANA_RPC_URL", () => {

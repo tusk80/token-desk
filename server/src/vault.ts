@@ -465,7 +465,11 @@ export function readVault(args: {
 
 // Anything else at a token account's address (a PDA someone sent lamports to, say) holds none of the token.
 type RawAccount = { data: Uint8Array; owner: string };
-const isTokenAccount = (acc: RawAccount) => (acc.owner === TOKEN_PROGRAM_ID.toBase58() || acc.owner === TOKEN_2022_PROGRAM_ID.toBase58()) && acc.data.length >= 165;
+// Classic SPL: exactly 165 bytes (a Multisig is 355, a Mint 82). Token-2022: 165, or longer with AccountType::Account
+// (2) at byte 165, which a mint with extensions (1) lacks; 355 bytes is always a Multisig there, as in its own unpack.
+const isTokenAccount = (acc: RawAccount) =>
+  (acc.owner === TOKEN_PROGRAM_ID.toBase58() && acc.data.length === 165) ||
+  (acc.owner === TOKEN_2022_PROGRAM_ID.toBase58() && (acc.data.length === 165 || (acc.data.length > 165 && acc.data.length !== 355 && acc.data[165] === 2)));
 // A token account's owner sits at bytes 32..64, the same in both token programs.
 export const tokenAccountOwner = (acc: RawAccount) => (isTokenAccount(acc) ? new PublicKey(acc.data.subarray(32, 64)).toBase58() : null);
 // And its amount at bytes 64..72.

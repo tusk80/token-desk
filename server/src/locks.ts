@@ -71,8 +71,9 @@ export function decodeStreamflow(address: string, slice: Uint8Array): Lock {
     perPeriod: big(b, o(433)),
     end: at(b, o(33)),
     kind: isLock ? "lock" : "vesting",
-    // A team that locked to itself can also cancel as the recipient.
-    cancelable: cancelBySender || (cancelByRecipient && maker === recipient),
+    // A team that locked to itself can also cancel as the recipient, and so can a sender allowed to make itself the
+    // recipient (transferBySender).
+    cancelable: cancelBySender || (cancelByRecipient && (maker === recipient || transferBySender)),
     cancelled: at(b, o(25)) > 0,
   };
 }

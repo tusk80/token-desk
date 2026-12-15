@@ -130,21 +130,27 @@ export function keyedRpc(env: Env): string | null {
 // Takes whatever was thrown: a non-Error has no .message, and a catch block must not throw on it.
 export function redact(env: Env, message: unknown): string {
   let out = message instanceof Error ? message.message : String(message);
-  for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY, env.JUP_API_KEY, env.DEVNET_FAUCET_KEY]) if (secret && secret.length >= 8) out = out.split(secret.trim()).join("<secret>");
+  // Trimmed first: a whitespace-only secret would otherwise split on "" and put <secret> between every character.
+  for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY, env.JUP_API_KEY, env.DEVNET_FAUCET_KEY].map((s) => s?.trim())) if (secret && secret.length >= 8) out = out.split(secret).join("<secret>");
   return out.replace(/https?:\/\/\S+/g, "<url>").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
 }
 
 async function rpcPost(env: Env, body: string): Promise<{ status: number; text: string }> {
   for (let attempt = 0; ; attempt++) {
     const url = onDevnet(env) ? keyedRpc(env) || DEVNET_RPC : attempt === 1 ? FALLBACK_RPC : keyedRpc(env) || PUBLIC_RPC;
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(UPSTREAM_MS) });
-    const text = await res.text();
+    // A network error or a timeout (before or during the answer) is a node that didn't answer: retried like a 5xx.
+    const { status, text } = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(UPSTREAM_MS) })
+      .then(async (r) => ({ status: r.status, text: await r.text() }))
+      .catch((e) => {
+        console.log("rpc fetch failed", redact(env, e));
+        return { status: 502, text: "" };
+      });
     // A rate limit (429, a -32005 body) or a node error (5xx) moves on to the next try. Any other answer, a 400 or
     // 413 included, is the request's own: retrying it would only multiply the calls. The one exception: our keyed node
     // refusing us (401/403, a revoked or rotated key) falls back to the public node rather than failing every read.
-    const keyRefused = attempt === 0 && !onDevnet(env) && !!keyedRpc(env) && (res.status === 401 || res.status === 403);
-    const limited = keyRefused || res.status === 429 || res.status >= 500 || text.includes('"code":-32005');
-    if (!limited || attempt === 2) return { status: res.status, text };
+    const keyRefused = attempt === 0 && !onDevnet(env) && !!keyedRpc(env) && (status === 401 || status === 403);
+    const limited = keyRefused || status === 429 || status >= 500 || text.includes('"code":-32005');
+    if (!limited || attempt === 2) return { status, text };
     await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
   }
 }
@@ -208,13 +214,17 @@ async function rpc<T>(env: Env, method: string, params: unknown[]): Promise<T> {
 
 type Raw = { data: Uint8Array; owner: string } | null;
 
-async function accounts(env: Env, keys: PublicKey[]): Promise<Raw[]> {
-  if (!keys.length) return [];
-  const r = await rpc<{ value: ({ data: [string, string]; owner: string } | null)[] }>(env, "getMultipleAccounts", [
-    keys.map((k) => k.toBase58()),
-    { encoding: "base64", commitment: "confirmed" },
-  ]);
-  return r.value.map((a) => (a ? { data: Uint8Array.from(Buffer.from(a.data[0], "base64")), owner: a.owner } : null));
+export async function accounts(env: Env, keys: PublicKey[]): Promise<Raw[]> {
+  const out: Raw[] = [];
+  // getMultipleAccounts takes at most 100 addresses a call; a proposal can name more receiving accounts than that.
+  for (let i = 0; i < keys.length; i += 100) {
+    const r = await rpc<{ value: ({ data: [string, string]; owner: string } | null)[] }>(env, "getMultipleAccounts", [
+      keys.slice(i, i + 100).map((k) => k.toBase58()),
+      { encoding: "base64", commitment: "confirmed" },
+    ]);
+    out.push(...r.value.map((a) => (a ? { data: Uint8Array.from(Buffer.from(a.data[0], "base64")), owner: a.owner } : null)));
+  }
+  return out;
 }
 
 async function blockhash(env: Env) {
@@ -302,8 +312,9 @@ async function chart(env: Env, mint: string, pool: string, range: ChartRange) {
     env,
     `/onchain/networks/solana/pools/${pool}/ohlcv/${CHART_RANGES[range]}&token=${mint}&currency=usd&include_empty_intervals=true`,
   ).catch((e) => {
-    // A 4xx other than rate limiting means this isn't a pool of this token, which waiting won't fix.
-    if (e instanceof UpstreamError && e.status >= 400 && e.status < 500 && e.status !== 429)
+    // 400, 404 or 422 means this isn't a pool of this token, which waiting won't fix. A 401/403 is our key or plan:
+    // busy, and logged, rather than blamed on the user's pool.
+    if (e instanceof UpstreamError && (e.status === 400 || e.status === 404 || e.status === 422))
       throw new InputError("CoinGecko has no chart for that token in that pool. Give one of the token's pools.");
     throw e;
   });
@@ -379,8 +390,10 @@ const SOL = "So11111111111111111111111111111111111111112";
 // An unsigned SOL -> token swap for the team's own wallet; the phone signs it, we never can.
 async function buyback(env: Env, mint: string, wallet: string, lamports: bigint) {
   const q = await jup(env, `/quote?inputMint=${SOL}&outputMint=${mint}&amount=${lamports}&slippageBps=100`);
-  const quote: any = await q.json();
-  if (!q.ok || quote.error) throw new UpstreamError(400, "no route");
+  // Only a 400 means no route, as in jupQuote; a 429, a 5xx or a quote without an amount is busy.
+  if (q.status === 400) throw new UpstreamError(400, "no route");
+  const quote: any = q.ok ? await q.json() : null;
+  if (!quote?.outAmount || quote.error) throw new UpstreamError(502, `Jupiter quote ${q.status}`);
   const s = await jup(env, "/swap", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -388,12 +401,14 @@ async function buyback(env: Env, mint: string, wallet: string, lamports: bigint)
   });
   const swap: any = await s.json();
   if (!s.ok || !swap.swapTransaction) throw new UpstreamError(502, "swap build failed");
+  const impact = num(quote.priceImpactPct);
   return {
     transaction: swap.swapTransaction as string,
     // The app confirms against this: past it, the swap can no longer land.
     lastValidBlockHeight: String(swap.lastValidBlockHeight),
     outAmount: quote.outAmount as string,
-    priceImpactPct: Number(quote.priceImpactPct) * 100,
+    // Unknown stays null (the app says "price impact unknown"), never a made-up 0.
+    priceImpactPct: impact == null ? null : impact * 100,
   };
 }
 
@@ -433,16 +448,21 @@ const creatorOf = (env: Env, vault: string) =>
   });
 
 // What selling a proposed move at once would cost, against a $100 reference: the same measure as the depth chart.
-async function moveImpact(env: Env, mint: string, raw: bigint, decimals: number) {
-  return cached(`impact:${mint}:${raw}`, 60_000, async () => {
-    const token = await cg<any>(env, `/onchain/networks/solana/tokens/${mint}`).catch(() => null);
-    const price = num(token?.data?.attributes?.price_usd);
-    if (!price) return { usd: null, costPct: null };
-    const usd = (Number(raw) / 10 ** decimals) * price;
-    const ref = await jupQuote(env, mint, USDC, unitsFor(DEPTH_REF_USD, price, decimals));
-    const q = "out" in ref ? await jupQuote(env, mint, USDC, raw) : ref;
-    return { usd, costPct: "out" in q && "out" in ref ? depthCost(usd, q.out, DEPTH_REF_USD, ref.out) : null };
-  });
+export async function moveImpact(env: Env, mint: string, raw: bigint, decimals: number): Promise<{ usd: number | null; costPct: number | null }> {
+  const hit = memo.get(`impact:${mint}:${raw}`);
+  if (hit && Date.now() - hit.at < 60_000) return hit.value as { usd: number | null; costPct: number | null };
+  const token = await cg<any>(env, `/onchain/networks/solana/tokens/${mint}`).catch(() => null);
+  const price = num(token?.data?.attributes?.price_usd);
+  const usd = (Number(raw) / 10 ** decimals) * (price ?? NaN);
+  // No price (CoinGecko failed) or a value that isn't a positive number: unknown, and not cached.
+  if (price == null || !(usd > 0 && Number.isFinite(usd))) return { usd: null, costPct: null };
+  const ref = await jupQuote(env, mint, USDC, unitsFor(DEPTH_REF_USD, price, decimals));
+  // Several moves can add up past u64, which no quote can carry: the value still stands, the cost is unknown.
+  const q = "out" in ref ? await jupQuote(env, mint, USDC, raw < 2n ** 64n ? raw : null) : ref;
+  const value = { usd, costPct: "out" in q && "out" in ref ? depthCost(usd, q.out, DEPTH_REF_USD, ref.out) : null };
+  // A failed quote isn't cached, so the next read retries it.
+  if (!("status" in q && q.status === "failed")) memo.set(`impact:${mint}:${raw}`, { at: Date.now(), value });
+  return value;
 }
 
 async function vaultLookup(env: Env, mint: string, wallet: string | null, fresh: boolean): Promise<VaultLookup> {
@@ -572,7 +592,12 @@ async function searchLocks(
     if (text == null) break;
     // Counted without parsing: JUP has thousands of Jupiter locks, more than this server should read per desk.
     if (text.length > MAX_LOCK_ANSWER) return { source: { name, status: "too many", found: text.split('"pubkey"').length - 1 }, locks: [] };
-    const parsed: any = res.ok ? JSON.parse(text) : null;
+    let parsed: any = null;
+    try {
+      if (res.ok) parsed = JSON.parse(text);
+    } catch {
+      // cut off or garbled: this source failed, just below
+    }
     if (!parsed || parsed.error || !Array.isArray(parsed.result)) {
       // Status and RPC error code only: the RPC URL may hold a key.
       console.log("locks search failed", name, res.status, parsed?.error?.code ?? "", redact(env, text.slice(0, 80)));
@@ -633,7 +658,23 @@ const RPC_METHODS = new Set([
 // Characters: ten calls of 100 addresses each fit with room to spare.
 const MAX_RPC_BODY = 64_000;
 
+// A confirmation polls about twice a second (status and block height) for up to 150 s, ~120 calls a minute: this
+// leaves ten times that per network address, enough for a few phones behind one router.
+// shortcut: per-isolate memory, so many isolates let more through; a Cloudflare rate-limit rule on /rpc is the real fix.
+const RPC_PER_MINUTE = 1_200;
+const rpcCalls = new Map<string, { from: number; n: number }>();
+const rpcLimited = (ip: string) => {
+  const w = rpcCalls.get(ip);
+  if (w && Date.now() - w.from < 60_000) return ++w.n > RPC_PER_MINUTE;
+  // shortcut: clears every address past 10,000 rather than evicting the oldest; fine at a demo's traffic.
+  if (rpcCalls.size >= 10_000) rpcCalls.clear();
+  rpcCalls.set(ip, { from: Date.now(), n: 1 });
+  return false;
+};
+
 async function rpcProxy(req: Request, env: Env): Promise<Response> {
+  if (rpcLimited(req.headers.get("cf-connecting-ip") ?? "unknown"))
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32005, message: "Too many requests to the Token Desk RPC proxy. Wait a minute." } }, 429);
   const text = await req.text();
   if (text.length > MAX_RPC_BODY) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large for the Token Desk RPC proxy" } }, 413);
   let body: any = null;
@@ -649,7 +690,7 @@ async function rpcProxy(req: Request, env: Env): Promise<Response> {
   const res = await rpcPost(env, JSON.stringify(body));
   // A node's own error page could quote the keyed URL, so past a 200 only its status goes back.
   const out = res.status === 200 ? res.text : JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32603, message: `The Solana node answered ${res.status}. Try again.` } });
-  return new Response(out, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  return new Response(out, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*" } });
 }
 
 const json = (body: unknown, status = 200) =>
@@ -679,15 +720,26 @@ const ASSET_LINKS = [
 const TRY_SOL = 20_000_000; // lamports the wallet gets for fees: a lock, a proposal and a run cost about 3.4M
 // shortcut: per-isolate memory, so a busy Worker with many isolates lets more through; use a rate-limit binding if abused.
 const tries = new Map<string, number[]>();
-const TRIES_PER_HOUR = 3;
+const TRIES_PER_HOUR = 10;
 async function tryToken(req: Request, env: Env): Promise<Response> {
   if (!onDevnet(env) || !env.DEVNET_FAUCET_KEY) return json({ error: "Not found" }, 404);
   const body: any = await req.json().catch(() => null);
   if (!isAddress(body?.wallet)) return json({ error: "Give your wallet address." }, 400);
+  // A program address (a vault, say) has no key to sign with, so it could never use the token.
+  if (!PublicKey.isOnCurve(new PublicKey(body.wallet))) return json({ error: "That address can’t sign. Give your own wallet’s address." }, 400);
   const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
   const recent = (tries.get(ip) ?? []).filter((t) => Date.now() - t < 3_600_000);
-  if (recent.length >= TRIES_PER_HOUR) return json({ error: "That's 3 test tokens this hour from your network. Use one you made, or try again later." }, 429);
-  tries.set(ip, [...recent, Date.now()]);
+  if (recent.length >= TRIES_PER_HOUR)
+    return json({ error: `That's ${TRIES_PER_HOUR} test tokens this hour from your network. Use one you made, or try again later.` }, 429);
+  // shortcut: clears every address past 10,000 rather than evicting the oldest; fine at a demo's traffic.
+  if (tries.size >= 10_000) tries.clear();
+  const at = Date.now();
+  tries.set(ip, [...recent, at]);
+  // A failure on our side (no SOL left, a node that didn't answer) gives the try back.
+  const giveBack = () => {
+    const list = tries.get(ip) ?? [];
+    if (list.includes(at)) list.splice(list.indexOf(at), 1);
+  };
   try {
     const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(env.DEVNET_FAUCET_KEY)));
     const owner = new PublicKey(body.wallet);
@@ -699,8 +751,10 @@ async function tryToken(req: Request, env: Env): Promise<Response> {
       blockhash(env),
     ]);
     const topUp = Math.max(0, TRY_SOL - has.value);
-    if (paying.value < rent + topUp + 10_000_000)
+    if (paying.value < rent + topUp + 10_000_000) {
+      giveBack();
       return json({ error: "The test-token maker has run out of devnet SOL for now. Try again later." }, 503);
+    }
     const instructions = [
       ...demoTokenInstructions({ payer: payer.publicKey, owner, mint: mint.publicKey, lamports: rent }),
       ...(topUp ? [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: owner, lamports: topUp })] : []),
@@ -717,6 +771,7 @@ async function tryToken(req: Request, env: Env): Promise<Response> {
     return json({ mint: mint.publicKey.toBase58(), signature, lastValidBlockHeight: String(bh.lastValidBlockHeight), solSent: topUp / 1e9 });
   } catch (e) {
     console.log("try error", redact(env, e));
+    giveBack();
     return json({ error: "Couldn't make a test token right now. Try again in a minute." }, 502);
   }
 }

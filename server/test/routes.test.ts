@@ -1,6 +1,6 @@
 import { Keypair } from "@solana/web3.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker from "../src/index";
+import worker, { accounts, moveImpact } from "../src/index";
 import jupPools from "./fixtures/jup-pools.json";
 
 // The API end to end with every upstream stubbed. Fresh addresses in each test: the server's cache lives in the module.
@@ -62,15 +62,23 @@ describe("/api/chart", () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("turns CoinGecko's 4xx into a 400, but a rate limit into busy", async () => {
-    stub(() => new Response("{}", { status: 404 }));
-    const notOurs = await call(`/api/chart?mint=${addr()}&pool=${addr()}&range=7d`);
-    expect(notOurs.status).toBe(400);
-    expect(((await notOurs.json()) as any).error).toContain("no chart for that token in that pool");
-    stub(() => new Response("{}", { status: 429 }));
-    const busy = await call(`/api/chart?mint=${addr()}&pool=${addr()}&range=30d`);
-    expect(busy.status).toBe(502);
-    expect(((await busy.json()) as any).error).toContain("busy");
+  it("turns CoinGecko's 400, 404 and 422 into a 400, but a key, plan or rate-limit problem into busy", async () => {
+    for (const status of [400, 404, 422]) {
+      stub(() => new Response("{}", { status }));
+      const notOurs = await call(`/api/chart?mint=${addr()}&pool=${addr()}&range=7d`);
+      expect(notOurs.status).toBe(400);
+      expect(((await notOurs.json()) as any).error).toContain("no chart for that token in that pool");
+    }
+    for (const status of [401, 403, 429, 500]) {
+      stub(() => new Response("{}", { status }));
+      const log = vi.mocked(console.log);
+      log.mockClear();
+      const busy = await call(`/api/chart?mint=${addr()}&pool=${addr()}&range=30d`);
+      expect(busy.status).toBe(502);
+      expect(((await busy.json()) as any).error).toContain("busy");
+      expect(String(log.mock.calls[0])).toContain(`CoinGecko ${status}`);
+      expect(String(log.mock.calls)).not.toContain(MAINNET.CG_API_KEY);
+    }
   });
 
   it("answers busy when CoinGecko times out, or throws something that isn't an Error", async () => {
@@ -131,6 +139,89 @@ describe("/rpc", () => {
     expect((await post(big)).status).toBe(413);
     expect(f).not.toHaveBeenCalled();
   });
+
+  it("retries a node that didn't answer or cut off its answer, and lets any origin read the answer", async () => {
+    const cutOff = () => new Response(new ReadableStream({ start: (c) => c.error(new Error("connection reset")) }));
+    const answers = [() => Promise.reject(new TypeError("fetch failed")), cutOff, () => jsonRes({ jsonrpc: "2.0", id: 1, result: { value: 5 } })];
+    let n = 0;
+    const f = stub(() => answers[n++]());
+    const res = await post(getBalance());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(await res.json()).toEqual({ jsonrpc: "2.0", id: 1, result: { value: 5 } });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+
+  it("answers a JSON-RPC 502 after three tries without an answer, instead of throwing", async () => {
+    const f = stub(() => Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError")));
+    const res = await post(getBalance());
+    expect(res.status).toBe(502);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(((await res.json()) as any).error.code).toBe(-32603);
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+
+  it("allows 1,200 calls a minute per network address, then answers a JSON-RPC 429", async () => {
+    const f = stub(() => jsonRes({}));
+    const from = (ip: string) => call("/rpc", MAINNET, { method: "POST", body: "{}", headers: { "cf-connecting-ip": ip } });
+    for (let i = 0; i < 1_200; i++) expect((await from("198.51.100.7")).status).toBe(400); // refused as no method, but counted
+    const over = await from("198.51.100.7");
+    expect(over.status).toBe(429);
+    expect(over.headers.get("access-control-allow-origin")).toBe("*");
+    expect(((await over.json()) as any).error.code).toBe(-32005);
+    expect((await from("198.51.100.8")).status).toBe(400);
+    expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("reading many accounts", () => {
+  it("asks for at most 100 addresses a call and keeps their order", async () => {
+    const sizes: number[] = [];
+    stub((_, init) => {
+      const [keys] = JSON.parse(String(init?.body)).params;
+      sizes.push(keys.length);
+      return jsonRes({ jsonrpc: "2.0", id: 1, result: { value: keys.map((k: string) => ({ data: ["", "base64"], owner: k })) } });
+    });
+    const keys = Array.from({ length: 250 }, () => Keypair.generate().publicKey);
+    const got = await accounts(MAINNET as any, keys);
+    expect(sizes).toEqual([100, 100, 50]);
+    expect(got.map((a) => a?.owner)).toEqual(keys.map((k) => k.toBase58()));
+    expect(await accounts(MAINNET as any, [])).toEqual([]);
+    expect(sizes).toHaveLength(3);
+  });
+});
+
+describe("what a proposed move would cost", () => {
+  const market = (price: string, quote: (url: string) => Response) =>
+    stub((url) => (url.includes("coingecko") ? jsonRes({ data: { attributes: { price_usd: price } } }) : quote(url)));
+  // $1 tokens with 6 decimals: the $100 reference gets 100 USDC, the move 1% less than its value.
+  const fair = (url: string) => jsonRes({ outAmount: url.includes("amount=100000000&") ? "100000000" : "990000000" });
+
+  it("doesn't remember a failed quote, so the next read retries it", async () => {
+    const mint = addr();
+    market("1", () => new Response("", { status: 500 }));
+    expect(await moveImpact(MAINNET as any, mint, 1_000_000_000n, 6)).toEqual({ usd: 1000, costPct: null });
+    market("1", fair);
+    const later = await moveImpact(MAINNET as any, mint, 1_000_000_000n, 6);
+    expect(later.usd).toBe(1000);
+    expect(later.costPct).toBeCloseTo(1);
+  });
+
+  it("calls a price that isn't a positive number unknown, without asking Jupiter", async () => {
+    for (const price of ["-1", "1e308"]) {
+      const f = market(price, fair);
+      expect(await moveImpact(MAINNET as any, addr(), 10n ** 30n, 6)).toEqual({ usd: null, costPct: null });
+      expect(f.mock.calls.filter(([u]) => String(u).includes("jup.ag"))).toEqual([]);
+    }
+  });
+
+  it("keeps the value of moves that add up past u64, but quotes no amount it can't carry", async () => {
+    const f = market("1", fair);
+    const r = await moveImpact(MAINNET as any, addr(), 2n ** 64n + 5n, 6);
+    expect(r.usd).toBeCloseTo(Number(2n ** 64n) / 1e6);
+    expect(r.costPct).toBeNull();
+    expect(f.mock.calls.filter(([u]) => String(u).includes("jup.ag"))).toHaveLength(1); // the $100 reference only
+  });
 });
 
 describe("requests the handlers never see", () => {
@@ -180,6 +271,33 @@ describe("/api/buyback", () => {
     expect(((await res.json()) as any).error).toContain("0 to 1000 SOL");
     expect(f).not.toHaveBeenCalled();
   });
+
+  const jupiter = (quote: () => Response) => stub((url) => (url.includes("/quote") ? quote() : jsonRes({ swapTransaction: "dHg=", lastValidBlockHeight: 7 })));
+  const buy = () => call(`/api/buyback?mint=${addr()}&wallet=${addr()}&sol=1`);
+
+  it("calls only Jupiter's 400 no route; a rate limit or an outage is busy", async () => {
+    jupiter(() => jsonRes({ error: "Could not find any route" }, 400));
+    const none = await buy();
+    expect(none.status).toBe(400);
+    expect(((await none.json()) as any).error).toContain("no route");
+    for (const status of [429, 500, 503]) {
+      jupiter(() => jsonRes({ error: "Too many requests" }, status));
+      const busy = await buy();
+      expect(busy.status).toBe(502);
+      expect(((await busy.json()) as any).error).toContain("busy");
+    }
+  });
+
+  it("keeps an unknown price impact null, never 0", async () => {
+    for (const [given, expected] of [[undefined, null], ["", null], ["0.0123", 1.23]] as const) {
+      jupiter(() => jsonRes({ outAmount: "5", ...(given === undefined ? {} : { priceImpactPct: given }) }));
+      const res = await buy();
+      expect(res.status).toBe(200);
+      const impact = ((await res.json()) as any).priceImpactPct;
+      if (expected == null) expect(impact).toBeNull();
+      else expect(impact).toBeCloseTo(expected);
+    }
+  });
 });
 
 describe("/api/depth sizing", () => {
@@ -219,5 +337,16 @@ describe("/api/locks on devnet", () => {
     const body: any = await res.json();
     expect(body.sources.map((s: any) => [s.name, s.status, s.found])).toEqual([["Streamflow", "ok", 0], ["Jupiter Lock", "ok", 0]]);
     expect([...new Set(f.mock.calls.map(([u]) => String(u)))]).toEqual(["https://api.devnet.solana.com"]);
+  });
+
+  it("marks a source failed when its answer is cut off, and still reads the other", async () => {
+    stub((_, init) => {
+      const { method, params } = JSON.parse(String(init?.body));
+      if (method === "getAccountInfo") return mintAnswer(6);
+      return params[0] === "strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m" ? new Response('{"jsonrpc":"2.0","id":1,"result":[{"pubkey":') : jsonRes({ jsonrpc: "2.0", id: 1, result: [] });
+    });
+    const res = await call(`/api/locks?mint=${addr()}`, DEVNET);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).sources.map((s: any) => [s.name, s.status])).toEqual([["Streamflow", "failed"], ["Jupiter Lock", "ok"]]);
   });
 });

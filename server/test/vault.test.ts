@@ -1,5 +1,5 @@
 import * as multisig from "@sqds/multisig";
-import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { ACCOUNT_SIZE, AccountType, ExtensionType, MULTISIG_SIZE, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, getAccountLen, getMintLen } from "@solana/spl-token";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import { InputError, MAX_NOTICE_SEC, buildLock, describe as describeTx, parseAmount, parseLock, parsePropose, parseVote, tokenAccountAmount, tokenAccountOf, tokenAccountOwner, vaultOf, type Token } from "../src/vault";
@@ -74,6 +74,30 @@ describe("reading a token account", () => {
     const acc = { data, owner: TOKEN_PROGRAM_ID.toBase58() };
     expect(tokenAccountAmount(acc)).toBe(12_345n);
     expect(tokenAccountOwner(acc)).toBe(b);
+  });
+
+  // Shaped from spl-token's own sizes and account-type byte; no real accounts in the fixtures.
+  const shaped = (length: number, owner: PublicKey, typeByte?: number) => {
+    const data = new Uint8Array(length);
+    data.set(new PublicKey(b).toBytes(), 32);
+    new DataView(data.buffer).setBigUint64(64, 7n, true);
+    if (typeByte != null) data[ACCOUNT_SIZE] = typeByte;
+    return { data, owner: owner.toBase58() };
+  };
+
+  it("reads a Token-2022 account with extensions, but not a multisig or a mint with extensions", () => {
+    const withExtension = shaped(getAccountLen([ExtensionType.ImmutableOwner]), TOKEN_2022_PROGRAM_ID, AccountType.Account);
+    expect(tokenAccountAmount(withExtension)).toBe(7n);
+    expect(tokenAccountOwner(withExtension)).toBe(b);
+    for (const not of [
+      shaped(MULTISIG_SIZE, TOKEN_PROGRAM_ID), // a classic Multisig
+      shaped(MULTISIG_SIZE, TOKEN_2022_PROGRAM_ID, AccountType.Account), // a Token-2022 Multisig whose byte 165 happens to be 2
+      shaped(getMintLen([ExtensionType.MetadataPointer]), TOKEN_2022_PROGRAM_ID, AccountType.Mint),
+      shaped(ACCOUNT_SIZE + 5, TOKEN_PROGRAM_ID, AccountType.Account), // classic accounts are never longer
+    ]) {
+      expect(tokenAccountAmount(not)).toBe(0n);
+      expect(tokenAccountOwner(not)).toBeNull();
+    }
   });
 });
 
