@@ -14,6 +14,10 @@ export function noticeText(sec: number) {
   return plural(Math.round(sec / 86_400), 'day', 'days')
 }
 
+// "24 hours of notice", and plain "no notice" for a vault without one, never "no notice of notice".
+export const noticePhrase = (sec: number, what = 'notice') =>
+  sec === 0 ? 'no notice' : `${noticeText(sec)} of ${what}`
+
 export function durationText(sec: number) {
   if (sec < 60) return 'under a minute'
   const min = Math.round(sec / 60)
@@ -62,7 +66,7 @@ export function actionText(a: VaultAction, desk: Desk) {
                 ? 'Change a spending limit: it lets a wallet move tokens without a vote or notice'
                 : 'Change the vault’s rules'
     default:
-      return 'Something Token Desk can’t read: check it on Squads before it runs'
+      return 'Do something Token Desk can’t read: check it on Squads before it runs'
   }
 }
 
@@ -74,7 +78,7 @@ export function statusText(p: VaultProposal, v: TeamVault, nowSec: number) {
   switch (p.status) {
     case 'active': {
       const left = v.threshold - p.approvals.length
-      return `${p.approvals.length} of ${v.threshold} approvals: needs ${left} more, then ${noticeText(v.noticeSec)} of notice`
+      return `${p.approvals.length} of ${v.threshold} approvals: needs ${left} more, then ${noticePhrase(v.noticeSec)}`
     }
     case 'approved':
       return p.readyAt != null && p.readyAt + RUN_MARGIN_SEC > nowSec
@@ -110,7 +114,7 @@ export function vaultSummary(v: TeamVault, desk: Desk) {
     v.sharePct != null
       ? `${v.sharePct.toLocaleString('en-US', { maximumFractionDigits: 2 })}% of the supply`
       : `${amountText(v.holds, desk.chain?.decimals ?? 0)} ${sym}`
-  return `${locked} is in a team vault: moving it needs ${v.threshold} of ${plural(v.members.length, 'team wallet', 'team wallets')} and ${noticeText(v.noticeSec)} of public notice`
+  return `${locked} is in a team vault: moving it needs ${v.threshold} of ${plural(v.members.length, 'team wallet', 'team wallets')} and ${noticePhrase(v.noticeSec, 'public notice')}`
 }
 
 // The vault as desk findings, beside the market ones. No vault is a fact worth knowing, not a warning.

@@ -15,7 +15,8 @@ import { alertsEnabled, disableAlerts, enableAlerts, runChecks } from './alerts-
 // A compact row: on/off at a glance, the details one tap away.
 export function DeskAlertsCard() {
   const { mutedColor, tintColor } = useTheme()
-  const { list } = useWatchlist()
+  // Alerts check every star, on both networks.
+  const { all: list } = useWatchlist()
   const enabled = useQuery({ queryKey: ['alerts-enabled'], queryFn: alertsEnabled })
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ names: string; text: string } | null>(null)

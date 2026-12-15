@@ -8,6 +8,7 @@ import * as Notifications from 'expo-notifications'
 import { router } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
 import { useEffect } from 'react'
+import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { AppProviders } from '@/features/core/data-access/app-providers'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
@@ -22,11 +23,17 @@ export default function Layout() {
 function AppTabs() {
   const { backgroundColor, isDark, mutedColor, tintColor } = useTheme()
   const response = Notifications.useLastNotificationResponse()
+  const { cluster, setCluster } = useAppCluster()
 
-  // Tapping an alert opens that token's desk.
+  // Tapping an alert opens that token's desk, on the alert's network: on the other one it would say "not a token".
   useEffect(() => {
-    const mint = response?.notification.request.content.data?.mint
-    if (typeof mint === 'string') router.push({ pathname: '/desk/[mint]', params: { mint } })
+    const data = response?.notification.request.content.data
+    if (typeof data?.mint !== 'string') return
+    if ((data.cluster === 'solana:devnet' || data.cluster === 'solana:mainnet') && data.cluster !== cluster.id)
+      setCluster(data.cluster)
+    router.push({ pathname: '/desk/[mint]', params: { mint: data.mint } })
+    // Only a new tap opens a desk; a network change on its own must not reopen the last one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [response])
 
   return (

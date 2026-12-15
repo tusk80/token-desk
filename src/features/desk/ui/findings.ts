@@ -1,6 +1,6 @@
 import type { DepthResult, Desk, FlowResult, Pool, TeamVault } from '../data-access/desk-api'
 import { pct, plural, short, usd } from './format'
-import { noticeText, vaultWeaknesses } from './vault-format'
+import { noticePhrase, vaultWeaknesses } from './vault-format'
 
 export type Segment = 'overview' | 'pools' | 'flow' | 'team'
 // warn: act on it; unknown: we couldn't tell; info: worth knowing; ok: checked and fine.
@@ -130,7 +130,7 @@ export function switchFindings(desk: Desk, vaults: TeamVault[] = []): Finding[] 
       : {
           go: 'team',
           label: `${label}: team vault`,
-          text: `Only the team vault ${short(holder)} can ${can}, after ${v.threshold} of ${v.members.length} approvals and ${noticeText(v.noticeSec)} of notice`,
+          text: `Only the team vault ${short(holder)} can ${can}, after ${v.threshold} of ${v.members.length} approvals and ${noticePhrase(v.noticeSec)}`,
           tone: 'ok',
         }
   }

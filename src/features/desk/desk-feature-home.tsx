@@ -40,10 +40,14 @@ export function DeskFeatureHome() {
   const { cluster } = useAppCluster()
   const page = useRef<ComponentRef<typeof ScrollView>>(null)
   const open = (mint: string) => router.push({ pathname: '/desk/[mint]', params: { mint } })
-  // Once the keyboard is up, scroll the address field above it.
+  // Once the keyboard is up, scroll the address field above it. One listener at most: a focus may
+  // bring no keyboard (it's already up, or a hardware one), and the next focus replaces it.
+  const keyboardSub = useRef<ReturnType<typeof Keyboard.addListener> | null>(null)
   const reveal = () => {
-    const sub = Keyboard.addListener('keyboardDidShow', () => {
-      sub.remove()
+    keyboardSub.current?.remove()
+    keyboardSub.current = Keyboard.addListener('keyboardDidShow', () => {
+      keyboardSub.current?.remove()
+      keyboardSub.current = null
       page.current?.scrollToEnd()
     })
   }
@@ -145,7 +149,7 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
       onPress={() => onOpen(token.mint)}
     >
       <View className="flex-row items-center gap-3">
-        <TokenLogo size={36} uri={d?.token.image ?? token.image} />
+        <TokenLogo size={36} symbol={name} uri={d?.token.image ?? token.image} />
         <View className="flex-1">
           <Text className={`text-base font-semibold ${INK}`} numberOfLines={1}>
             {name}

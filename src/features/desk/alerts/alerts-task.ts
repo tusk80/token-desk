@@ -6,7 +6,7 @@ import { createMMKV } from 'react-native-mmkv'
 
 import { APP_STORAGE_ID } from '@/features/cluster/data-access/create-cluster-props'
 import { get, type Desk, type VaultLookup } from '@/features/desk/data-access/desk-api'
-import { readWatchlist } from '@/features/desk/data-access/watchlist'
+import { networkOf, readWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { poolMoney } from '@/features/desk/ui/findings'
 import { proposalText } from '@/features/desk/ui/vault-format'
 import { brief, compare, OFF_PRICE_PCT, type Snapshot } from './compare'
@@ -18,7 +18,9 @@ export const ALERTS_TASK = 'token-desk-alerts'
 const CHANNEL = 'token-alerts'
 const BRIEF_HOUR = 8 // the morning brief goes out on the first check after 8:00 local time
 const storage = createMMKV({ id: APP_STORAGE_ID })
-const snapKey = (mint: string) => `alerts:snap:${mint}`
+// Mainnet keeps the key it always had, so its history survives; devnet gets its own.
+const snapKey = (w: Watched) =>
+  networkOf(w) === 'solana:devnet' ? `alerts:snap:devnet:${w.mint}` : `alerts:snap:${w.mint}`
 const BRIEF_KEY = 'alerts:brief-day'
 
 function snapshotOf(desk: Desk, vault: VaultLookup | null): Snapshot {
@@ -57,8 +59,12 @@ const ensureChannel = () =>
     name: 'Token alerts',
   })
 
-const notify = (title: string, body: string, mint: string) =>
-  Notifications.scheduleNotificationAsync({ content: { body, data: { mint }, title }, trigger: { channelId: CHANNEL } })
+// The star's network rides along, so a tap can open the desk on the network the alert is about.
+const notify = (title: string, body: string, w: Watched) =>
+  Notifications.scheduleNotificationAsync({
+    content: { body, data: { cluster: networkOf(w), mint: w.mint }, title },
+    trigger: { channelId: CHANNEL },
+  })
 
 // Also run from the "Check now" button, so the demo doesn't wait on Android's schedule.
 export async function runChecks(now = new Date()): Promise<{ checked: number; alerts: number; first: number }> {
@@ -71,23 +77,23 @@ export async function runChecks(now = new Date()): Promise<{ checked: number; al
   let first = 0 // tokens with no earlier check to compare against
   for (const w of readWatchlist()) {
     // One token failing (rate limit, network) mustn't stop the others; it's simply checked next time.
-    // shortcut: checks follow the network set in Settings; a token starred on the other one is skipped until
-    // you switch back. Store the network with each star if people watch both.
-    const desk = await get<Desk>(`/api/desk?mint=${w.mint}`).catch(() => null)
+    // Each star is read from its own network's server, whatever Settings is on now.
+    const net = networkOf(w)
+    const desk = await get<Desk>(`/api/desk?mint=${w.mint}`, undefined, net).catch(() => null)
     if (!desk) continue
     checked++
-    const vault = await get<VaultLookup>(`/api/vault?mint=${w.mint}`).catch(() => null)
+    const vault = await get<VaultLookup>(`/api/vault?mint=${w.mint}`, undefined, net).catch(() => null)
     const next = snapshotOf(desk, vault)
-    const saved = storage.getString(snapKey(w.mint))
+    const saved = storage.getString(snapKey(w))
     const prev: Snapshot | undefined = saved ? JSON.parse(saved) : undefined
     if (!prev) first++
     const label = desk.token.symbol || w.symbol || w.name
     for (const line of prev ? compare(prev, next) : []) {
-      await notify(label, line, w.mint)
+      await notify(label, line, w)
       alerts++
     }
-    if (sendBrief) await notify(`${label} today`, brief(prev, next), w.mint)
-    storage.set(snapKey(w.mint), JSON.stringify(next))
+    if (sendBrief) await notify(`${label} today`, brief(prev, next), w)
+    storage.set(snapKey(w), JSON.stringify(next))
   }
   if (sendBrief && checked > 0) storage.set(BRIEF_KEY, today)
   return { checked, alerts, first }

@@ -37,6 +37,18 @@ export const pct = (n: number | null | undefined, digits = 1) => (n == null ? 'â
 
 export const short = (a: string) => `${a.slice(0, 4)}â€¦${a.slice(-4)}`
 
+const DEXES: Record<string, string> = {
+  fluxbeam: 'FluxBeam',
+  meteora: 'Meteora',
+  'meteora-dlmm': 'Meteora DLMM',
+  orca: 'Orca',
+  pumpswap: 'PumpSwap',
+  raydium: 'Raydium',
+  'raydium-clmm': 'Raydium CLMM',
+}
+// CoinGecko's dex ids ("raydium-clmm") as people write them.
+export const dexName = (id: string) => DEXES[id] ?? id.charAt(0).toUpperCase() + id.slice(1)
+
 export function span(from: string, to: string) {
   const min = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 60_000))
   return min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} days`

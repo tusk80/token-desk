@@ -67,7 +67,7 @@ import {
   Swatch,
   useChartColors,
 } from '@/features/desk/ui/desk-ui-charts'
-import { ago, count, pct, plural, price, short, span, usd } from '@/features/desk/ui/format'
+import { ago, count, dexName, pct, plural, price, short, span, usd } from '@/features/desk/ui/format'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
 const solscan = (a: string) => Linking.openURL(`https://solscan.io/account/${a}${solscanQuery()}`)
@@ -90,10 +90,12 @@ export function DeskFeatureToken({ mint }: { mint: string }) {
   const flow = useFlow(mint, pools)
   const depth = useDepth(mint)
   const refreshing = desk.isRefetching || flow.isRefetching || depth.isRefetching
+  // refetch ignores `enabled`: with no pools it would ask the server for the trades of none, and get a 400.
+  const refetch = () => Promise.all([desk.refetch(), pools.length ? flow.refetch() : null, depth.refetch()])
   const refresh = (
     <RefreshControl
       colors={[tintColor]}
-      onRefresh={() => void Promise.all([desk.refetch(), flow.refetch(), depth.refetch()])}
+      onRefresh={() => void refetch()}
       progressBackgroundColor={isDark ? '#262626' : '#FFFFFF'}
       refreshing={refreshing}
     />
@@ -123,8 +125,7 @@ export function DeskFeatureToken({ mint }: { mint: string }) {
       error={desk.isError ? desk.error.message : null}
       flow={flow}
       hasPools={pools.length > 0}
-      refetch={() => Promise.all([desk.refetch(), flow.refetch(), depth.refetch()])}
-      refreshing={refreshing}
+      refetch={refetch}
     />
   )
 }
@@ -137,7 +138,6 @@ function Loaded({
   flow,
   hasPools,
   refetch,
-  refreshing,
 }: {
   depth: Depth
   desk: Desk
@@ -145,7 +145,6 @@ function Loaded({
   flow: Flow
   hasPools: boolean
   refetch: () => Promise<unknown>
-  refreshing: boolean
 }) {
   const team = useTeam(desk)
   const { isDark, tintColor } = useTheme()
@@ -170,7 +169,8 @@ function Loaded({
         ]).finally(() => setPulling(false))
       }}
       progressBackgroundColor={isDark ? '#262626' : '#FFFFFF'}
-      refreshing={pulling || refreshing || vault.isRefetching}
+      // Only for a pull: the vault's minute poll refetches too, and the spinner shouldn't drop in by itself.
+      refreshing={pulling}
     />
   )
   // Views are tabs inside one screen: BACK steps out of a view to Overview before it leaves the desk.
@@ -238,7 +238,7 @@ function Loaded({
             <Panel title="Team mode">
               <DeskFeatureTeam desk={desk} team={team} vault={vault.data} />
             </Panel>
-            <VaultCard desk={desk} team={team} vault={vault} />
+            <VaultCard desk={desk} lockBelow team={team} vault={vault} />
             {team.active ? <VaultTeam desk={desk} team={team} vault={vault} /> : null}
             <Switches desk={desk} vaults={vault.data?.vaults} />
           </>
@@ -260,7 +260,7 @@ function Header({ desk }: { desk: Desk }) {
   const watched = watch.isWatched(token.mint)
   return (
     <View className="flex-row items-center gap-3 pb-3 pl-4 pr-2 pt-1">
-      <TokenLogo size={40} uri={token.image} />
+      <TokenLogo size={40} symbol={token.symbol || token.name} uri={token.image} />
       <View className="flex-1">
         <Text className={`text-xl font-bold ${INK}`} numberOfLines={1}>
           {token.symbol || token.name}
@@ -324,11 +324,11 @@ function Overview({
       : []),
     ...(flow.data
       ? flowFindings(flow.data)
-      : flow.isError
-        ? [{ go: 'flow', text: `Couldn’t read the latest trades: ${flow.error.message}`, tone: 'unknown' } as const]
-        : hasPools
-          ? []
-          : [{ text: 'No pools to read trades from', tone: 'unknown' } as const]),
+      : !hasPools
+        ? [{ text: 'No pools to read trades from', tone: 'unknown' } as const]
+        : flow.isError
+          ? [{ go: 'flow', text: `Couldn’t read the latest trades: ${flow.error.message}`, tone: 'unknown' } as const]
+          : []),
     ...(depth.data
       ? depthFindings(depth.data)
       : depth.isError
@@ -388,6 +388,8 @@ function PriceCard({ desk, range, setRange }: { desk: Desk; range: ChartRange; s
   const first = points[0]
   const last = points[points.length - 1]
   const change = first && last && first.close > 0 ? ((last.close - first.close) / first.close) * 100 : 0
+  // gapPct cuts to 0.01%: a dip it shows as 0.00% isn't coloured as a fall.
+  const up = change > -0.01
   const high = Math.max(...points.map((p) => p.high))
   const low = Math.min(...points.map((p) => p.low))
   const traded = points.reduce((s, p) => s + p.volume, 0)
@@ -424,19 +426,23 @@ function PriceCard({ desk, range, setRange }: { desk: Desk; range: ChartRange; s
         <Muted>{`No trades in the main pool in the last ${RANGES.find(([v]) => v === range)![1]}.`}</Muted>
       ) : (
         <>
-          <View className="flex-row flex-wrap items-baseline gap-x-2">
-            <Text className={`text-2xl font-semibold ${INK}`}>{price(last.close)}</Text>
-            <Text className="text-sm font-semibold" style={{ color: change >= 0 ? k.buy : k.sell }}>
-              {`${gapPct(change)} over ${over}`}
-            </Text>
+          {/* The main pool's last trade, so it can differ a little from the token price in the header. */}
+          <View>
+            <Text className={`text-xs ${SUB}`}>Main pool price</Text>
+            <View className="flex-row flex-wrap items-baseline gap-x-2">
+              <Text className={`text-2xl font-semibold ${INK}`}>{price(last.close)}</Text>
+              <Text className="text-sm font-semibold" style={{ color: up ? k.buy : k.sell }}>
+                {`${gapPct(change)} over ${over}`}
+              </Text>
+            </View>
           </View>
           <Chart
-            label={`Price over ${over}: from ${price(first.close)} to ${price(last.close)}, ${gapPct(change)}. High ${price(high)}, low ${price(low)}. ${usd(traded)} traded in the main pool.`}
+            label={`Main pool price over ${over}: from ${price(first.close)} to ${price(last.close)}, ${gapPct(change)}. High ${price(high)}, low ${price(low)}. ${usd(traded)} traded in the main pool.`}
           >
-            <PriceChart points={points} up={change >= 0} />
+            <PriceChart points={points} up={up} />
           </Chart>
           <Text className={`text-xs ${SUB}`}>{`High ${price(high)} · Low ${price(low)}`}</Text>
-          <Muted>{`${pool.name} on ${pool.dex}, the main pool: ${usd(traded)} traded over ${over}. Price and volume from CoinGecko.`}</Muted>
+          <Muted>{`${pool.name} on ${dexName(pool.dex)}, the main pool: ${usd(traded)} traded over ${over}. Price and volume from CoinGecko.`}</Muted>
         </>
       )}
     </Panel>
@@ -456,7 +462,7 @@ const MAX_POOLS = 8
 
 // Pool names repeat (three "Bonk / SOL" on Orca): add the dex, and the start of the address when even that repeats.
 function poolLabels(pools: Desk['pools']) {
-  const base = (p: NonNullable<Desk['pools']>[number]) => `${p.name} · ${p.dex}`
+  const base = (p: NonNullable<Desk['pools']>[number]) => `${p.name} · ${dexName(p.dex)}`
   const seen = new Map<string, number>()
   for (const p of pools ?? []) seen.set(base(p), (seen.get(base(p)) ?? 0) + 1)
   return (p: NonNullable<Desk['pools']>[number]) =>
@@ -493,7 +499,7 @@ function PoolMoney({ desk }: { desk: Desk }) {
       <View className="flex-row items-center gap-5">
         <Chart
           label={`${usd(total)} ${inPools(money)}. ${shown
-            .map((p) => `${p.name} on ${p.dex}: ${share(p.liquidityUsd)}`)
+            .map((p) => `${p.name} on ${dexName(p.dex)}: ${share(p.liquidityUsd)}`)
             .join(', ')}${restUsd ? `, smaller pools: ${share(restUsd)}` : ''}.`}
         >
           <Ring size={140} slices={slices} stroke={14} total={total}>
@@ -511,7 +517,7 @@ function PoolMoney({ desk }: { desk: Desk }) {
               <Text className={`text-xs ${SUB}`}>{desk.gaps?.reference ? 'Main pool' : 'Deepest pool'}</Text>
             </View>
             <Text className={`font-semibold ${INK}`}>{main.name}</Text>
-            <Text className={`text-xs ${SUB}`}>{main.dex}</Text>
+            <Text className={`text-xs ${SUB}`}>{dexName(main.dex)}</Text>
             <Text className={`text-2xl font-light ${INK}`}>{share(main.liquidityUsd)}</Text>
             <Text className={`text-xs ${SUB}`}>of the money {money.capped ? 'in these pools' : 'in pools'}</Text>
           </View>
@@ -630,23 +636,23 @@ function FlowSegment({ depth, flow, hasPools }: { depth: Depth; flow: Flow; hasP
         ) : null}
         {flow.data ? (
           <FlowView flow={flow.data} />
-        ) : flow.isPending && hasPools ? (
-          <Loading />
+        ) : !hasPools ? (
+          <Muted>No pools to read trades from.</Muted>
         ) : flow.isError ? (
           <Problem text={flow.error.message} />
         ) : (
-          <Muted>No pools to read trades from.</Muted>
+          <Loading />
         )}
       </Panel>
       <Panel title="How real is the volume">
         {flow.data ? (
           <Wash flow={flow.data} />
+        ) : !hasPools ? (
+          <Muted>No pools to read trades from.</Muted>
         ) : flow.isError ? (
           <Problem text={flow.error.message} />
-        ) : hasPools ? (
-          <Loading />
         ) : (
-          <Muted>No pools to read trades from.</Muted>
+          <Loading />
         )}
       </Panel>
       <Panel title="What a big trade costs">

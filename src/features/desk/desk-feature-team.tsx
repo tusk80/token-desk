@@ -19,15 +19,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import {
   apiCluster,
-  apiUrl,
+  get,
   refreshDesk,
   solscanQuery,
+  type BuiltTx,
   type Desk,
   type VaultLookup,
 } from '@/features/desk/data-access/desk-api'
 import { INK, SUB } from '@/features/desk/ui/desk-ui'
 import { short } from '@/features/desk/ui/format'
-import { confirmSignature } from '@/features/desk/util/confirm-signature'
+import { confirmSignature, unconfirmed } from '@/features/desk/util/confirm-signature'
 import { parseAmount } from '@/features/desk/util/parse-amount'
 import { signBuilt } from '@/features/desk/util/sign-built'
 import { useTheme } from '@/features/shell/data-access/use-theme'
@@ -42,6 +43,8 @@ type Run = (label: string, fn: () => Promise<Result>) => void
 type Sheet = 'buyback' | 'burn' | 'giveup'
 // Actions whose outcome shows in their own panel, not in the bar at the bottom.
 const PANEL_ACTIONS = ['signin', 'lock', 'propose']
+// The role of a wallet CoinGecko names as the creator but that holds no switch.
+const CREATOR = 'creator (CoinGecko)'
 export type Team = ReturnType<typeof useTeam>
 
 // Ask before anything that moves money or can't be undone; resolves false on Cancel.
@@ -69,7 +72,7 @@ export function useTeam(desk: Desk) {
     ? [
         mint?.mintAuthority === me && 'mint switch',
         mint?.freezeAuthority === me && 'freeze switch',
-        desk.team.includes(me) && mint?.mintAuthority !== me && mint?.freezeAuthority !== me && 'creator (CoinGecko)',
+        desk.team.includes(me) && mint?.mintAuthority !== me && mint?.freezeAuthority !== me && CREATOR,
       ].filter((r): r is string => !!r)
     : []
 
@@ -107,9 +110,21 @@ export function useTeam(desk: Desk) {
     })
 
   async function send(instructions: Instruction[]) {
-    const { value: bh } = await wallet.client.rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
     const signature = await wallet.sendTransactions(instructions)
-    return confirmSignature({ lastValidBlockHeight: bh.lastValidBlockHeight, rpc: wallet.client.rpc, signature })
+    // Read after the wallet returns: the transaction's blockhash is older than this one, so it can't still be
+    // landing once this one has expired, however long the wallet took. Straight back from the wallet app,
+    // Android can fail the first request, so it's retried, and a failure keeps the signature for the Solscan link.
+    let lastValidBlockHeight: bigint | undefined
+    for (let i = 0; lastValidBlockHeight == null; i++) {
+      try {
+        const { value } = await wallet.client.rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
+        lastValidBlockHeight = value.lastValidBlockHeight
+      } catch {
+        if (i >= 2) throw unconfirmed(signature)
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    }
+    return confirmSignature({ lastValidBlockHeight, rpc: wallet.client.rpc, signature })
   }
 
   const program: Program = mint?.program === 'token-2022' ? TOKEN_2022_PROGRAM_ADDRESS : TOKEN_PROGRAM_ADDRESS
@@ -165,7 +180,7 @@ export function DeskFeatureTeam({ desk, team, vault }: { desk: Desk; team: Team;
         <>
           <Text className={`text-base leading-6 ${INK}`}>
             {team.roles.length
-              ? `Signed in as ${short(team.signedIn!)}: you hold the ${team.roles.join(' and the ')}${member ? ', and you’re in its team vault' : ''}.`
+              ? `Signed in as ${short(team.signedIn!)}: ${team.roles[0] === CREATOR ? 'CoinGecko lists you as its creator' : `you hold the ${team.roles.join(' and the ')}`}${member ? ', and you’re in its team vault' : ''}.`
               : member
                 ? `Signed in as ${short(team.signedIn!)}: you’re a member of ${token.symbol}'s team vault.`
                 : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
@@ -192,9 +207,11 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
   const insets = useSafeAreaInsets()
   const { mutedColor } = useTheme()
   const canBurn = desk.chain?.decimals != null && !!balance.data && balance.data.raw > 0n
-  const switches = team.roles.filter((r) => r !== 'creator (CoinGecko)')
+  const switches = team.roles.filter((r) => r !== CREATOR)
   // Jupiter routes only mainnet tokens; on devnet the button could only fail.
   const canBuy = apiCluster() !== 'solana:devnet'
+  // With nothing to do and nothing to report (devnet, all locked), the bar would be an empty strip.
+  const reports = [team.busy, team.result?.label].some((l) => !!l && !PANEL_ACTIONS.includes(l))
   const open = (s: Sheet) => setSheet(s)
   const close = () => setSheet(null)
   const title = {
@@ -205,33 +222,35 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
 
   return (
     <>
-      <View className="gap-2 border-t border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-black">
-        {/* The outcome of a trade stays in view even if the sheet was closed while it ran. */}
-        {sheet ? null : <Status skip={PANEL_ACTIONS} team={team} />}
-        <View className="flex-row gap-2">
-          {canBuy ? (
-            <View className="flex-1">
-              <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
-                <Button.Label>Buy back</Button.Label>
-              </Button>
-            </View>
-          ) : null}
-          {canBurn ? (
-            <View className={canBuy ? undefined : 'flex-1'}>
-              <Button isDisabled={!!team.busy} onPress={() => open('burn')} variant="secondary">
-                <Button.Label>Burn</Button.Label>
-              </Button>
-            </View>
-          ) : null}
-          {switches.length ? (
-            <View className={canBuy ? undefined : 'flex-1'}>
-              <Button isDisabled={!!team.busy} onPress={() => open('giveup')} variant="secondary">
-                <Button.Label>Give up</Button.Label>
-              </Button>
-            </View>
-          ) : null}
+      {canBuy || canBurn || switches.length || reports ? (
+        <View className="gap-2 border-t border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-black">
+          {/* The outcome of a trade stays in view even if the sheet was closed while it ran. */}
+          {sheet ? null : <Status skip={PANEL_ACTIONS} team={team} />}
+          <View className="flex-row gap-2">
+            {canBuy ? (
+              <View className="flex-1">
+                <Button isDisabled={!!team.busy} onPress={() => open('buyback')}>
+                  <Button.Label>Buy back</Button.Label>
+                </Button>
+              </View>
+            ) : null}
+            {canBurn ? (
+              <View className={canBuy ? undefined : 'flex-1'}>
+                <Button isDisabled={!!team.busy} onPress={() => open('burn')} variant="secondary">
+                  <Button.Label>Burn</Button.Label>
+                </Button>
+              </View>
+            ) : null}
+            {switches.length ? (
+              <View className={canBuy ? undefined : 'flex-1'}>
+                <Button isDisabled={!!team.busy} onPress={() => open('giveup')} variant="secondary">
+                  <Button.Label>Give up</Button.Label>
+                </Button>
+              </View>
+            ) : null}
+          </View>
         </View>
-      </View>
+      ) : null}
 
       <Modal animationType="slide" onRequestClose={close} statusBarTranslucent transparent visible={!!sheet}>
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
@@ -259,7 +278,9 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
                 <Ionicons color={mutedColor} name="close" size={24} />
               </Pressable>
             </View>
-            {sheet === 'buyback' ? <Buyback desk={desk} disabled={!!team.busy} run={team.run} /> : null}
+            {sheet === 'buyback' ? (
+              <Buyback desk={desk} disabled={!!team.busy} refetch={() => void balance.refetch()} run={team.run} />
+            ) : null}
             {sheet === 'burn' && canBurn ? (
               <Burn
                 balance={balance.data!}
@@ -329,10 +350,15 @@ export function useBalance(desk: Desk, program: Program) {
   })
 }
 
-function Buyback({ desk, disabled, run }: { desk: Desk; disabled: boolean; run: Run }) {
+// The server's limit, checked here too so the button says no before a round trip.
+const MAX_BUYBACK_SOL = 1000
+
+function Buyback({ desk, disabled, refetch, run }: { desk: Desk; disabled: boolean; refetch: () => void; run: Run }) {
   const wallet = useMobileWallet()
   const [sol, setSol] = useState('0.05')
   const { token } = desk
+  const decimals = desk.chain?.decimals
+  const n = Number(sol)
   return (
     <View className="gap-3">
       <View className="flex-row items-center gap-2">
@@ -347,23 +373,37 @@ function Buyback({ desk, disabled, run }: { desk: Desk; disabled: boolean; run: 
         </View>
         <Text className={`text-base ${SUB}`}>SOL</Text>
       </View>
+      {n > MAX_BUYBACK_SOL ? (
+        <Text className="text-xs text-red-600 dark:text-red-400">Up to 1,000 SOL at a time.</Text>
+      ) : null}
+      {decimals == null ? (
+        <Text className={`text-sm leading-5 ${SUB}`}>
+          Couldn’t read the token from the chain, so the amount you’d get can’t be worked out. Close this and pull down
+          to try again.
+        </Text>
+      ) : null}
       <Button
-        isDisabled={disabled || !(Number(sol) > 0)}
+        isDisabled={disabled || decimals == null || !(n > 0 && n <= MAX_BUYBACK_SOL)}
         onPress={() =>
           run('buyback', async () => {
-            const res = await fetch(
-              `${apiUrl()}/api/buyback?mint=${token.mint}&wallet=${wallet.account!.address}&sol=${Number(sol)}`,
-            )
-            const q = await res.json()
-            if (!res.ok) throw new Error(q.error ?? 'Could not build the buyback.')
-            const tokens = Number(q.outAmount) / 10 ** (desk.chain?.decimals ?? 0)
+            const q = await get<
+              Pick<BuiltTx, 'lastValidBlockHeight' | 'transaction'> & {
+                outAmount: string
+                priceImpactPct: number | null
+              }
+            >(`/api/buyback?mint=${token.mint}&wallet=${wallet.account!.address}&sol=${n}`)
+            const tokens = Number(q.outAmount) / 10 ** decimals!
+            // Jupiter can leave the impact out; the server then sends null.
+            const impact =
+              q.priceImpactPct == null ? 'price impact unknown' : `${q.priceImpactPct.toFixed(2)}% price impact`
             const yes = await confirm(
               'Buy back on mainnet?',
-              `Spend ${sol} SOL for about ${tokens.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${token.symbol} through Jupiter (${q.priceImpactPct.toFixed(2)}% price impact). This is a real trade.`,
+              `Spend ${sol} SOL for about ${tokens.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${token.symbol} through Jupiter (${impact}). This is a real trade.`,
               'Buy',
             )
             if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
             const sig = await signBuilt(wallet, q)
+            refetch()
             return {
               ok: true,
               signature: sig,

@@ -25,6 +25,7 @@ import {
   amountText,
   dateText,
   isOpen,
+  noticePhrase,
   noticeText,
   proposalText,
   RUN_MARGIN_SEC,
@@ -39,13 +40,13 @@ import { useTheme } from '@/features/shell/data-access/use-theme'
 
 type Vault = UseQueryResult<VaultLookup, Error> & { refreshNow: () => Promise<unknown> }
 
-// Seconds since 1970, refreshed twice a minute: enough for "can run in 3 h 12 min".
-export function useNowSec() {
+// Seconds since 1970, refreshed twice a minute unless asked for more: enough for "can run in 3 h 12 min".
+export function useNowSec(everySec = 30) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => {
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 30_000)
+    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), everySec * 1000)
     return () => clearInterval(t)
-  }, [])
+  }, [everySec])
   return now
 }
 
@@ -54,8 +55,20 @@ const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim())
 
 // --- What every holder sees, on every desk ---
 
-export function VaultCard({ desk, team, vault }: { desk: Desk; team?: Team; vault: Vault }) {
-  const now = useNowSec()
+// lockBelow: on the Team tab, where the lock form follows the card.
+export function VaultCard({
+  desk,
+  lockBelow,
+  team,
+  vault,
+}: {
+  desk: Desk
+  lockBelow?: boolean
+  team?: Team
+  vault: Vault
+}) {
+  // Every 5 s, so "Run it" shows within seconds of the notice ending (a minute on devnet), not up to 30 s late.
+  const now = useNowSec(5)
   const sym = desk.token.symbol || 'this token'
   return (
     <Panel title="Team vault">
@@ -73,7 +86,7 @@ export function VaultCard({ desk, team, vault }: { desk: Desk; team?: Team; vaul
           <Muted>
             Token Desk looks for a Squads vault made by {sym}’s team wallets (
             {vault.data.checked.map(short).join(', ') || 'none known'}).
-            {team?.active ? ' You can lock yours below.' : ''}
+            {team?.active && lockBelow ? ' You can lock yours below.' : ''}
           </Muted>
         </>
       ) : (
@@ -258,6 +271,9 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
           ) : (
             <Line good text="None of them can be cancelled early by whoever made them" />
           )}
+          {l.count > l.biggest.length ? (
+            <Text className={`pt-1 text-sm font-semibold ${INK}`}>Biggest locks</Text>
+          ) : null}
           {l.biggest.map((b) => (
             <Pressable
               accessibilityHint="Opens the lock on Solscan"
@@ -269,7 +285,7 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
               <Text className={`text-sm ${INK}`}>
                 {amountText(b.raw, dec)} {sym}{' '}
                 <Text className={`text-xs ${SUB}`}>
-                  {b.source} {b.kind} · until {b.until >= 32_503_680_000 ? 'never' : dateText(b.until)}
+                  {b.source} {b.kind} · {b.until >= 32_503_680_000 ? 'never unlocks' : `until ${dateText(b.until)}`}
                   {b.cancelable ? ' · can be cancelled' : ''}
                 </Text>
               </Text>
@@ -359,7 +375,7 @@ function ProposalRow({
         body,
       )
       const signature = await signBuilt(wallet, built)
-      void vault.refreshNow()
+      vault.refreshNow().catch(() => {})
       return {
         ok: true,
         signature,
@@ -425,6 +441,13 @@ export function VaultTeam({ desk, team, vault }: { desk: Desk; team: Team; vault
   const memberOf =
     vault.data?.vaults.find((v) => v.members.includes(me)) ?? (mine?.members.includes(me) ? mine : undefined)
   if (!vault.data) return null
+  // Amounts need the token's decimals: without the chain read they'd be off by a factor of 10 for each one.
+  if (!desk.chain)
+    return (
+      <Panel title="Lock or propose">
+        <Muted>Couldn’t read the token from the chain, so amounts can’t be worked out. Pull down to try again.</Muted>
+      </Panel>
+    )
   return (
     <>
       {memberOf ? <ProposeForm desk={desk} team={team} v={memberOf} vault={vault} /> : null}
@@ -440,6 +463,22 @@ const NOTICES: [number, string][] = [
 ]
 // Short notices protect no one, so they're test-network only; a minute is enough to watch the whole flow.
 const DEVNET_NOTICES: [number, string][] = [[60, '1 min (test)'], [600, '10 min (test)'], ...NOTICES]
+
+// An on/off option, drawn as a checkbox so it doesn't read as another button.
+function Check({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const { mutedColor, tintColor } = useTheme()
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: on }}
+      className="min-h-11 flex-row items-center gap-3"
+      onPress={onPress}
+    >
+      <Ionicons color={on ? tintColor : mutedColor} name={on ? 'checkbox' : 'square-outline'} size={22} />
+      <Text className={`flex-1 text-sm ${INK}`}>{label}</Text>
+    </Pressable>
+  )
+}
 
 export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   return (
@@ -470,7 +509,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
   const [amount, setAmount] = useState('')
   const [lockMint, setLockMint] = useState(false)
   const [lockFreeze, setLockFreeze] = useState(false)
-  const dec = desk.chain?.decimals ?? 0
+  const dec = desk.chain!.decimals // VaultTeam shows this form only once the chain is read
   const sym = desk.token.symbol || 'tokens'
   const members = [me, ...others]
   const need = Math.min(threshold, members.length)
@@ -499,8 +538,8 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
         .filter(Boolean)
         .join(' and ')
       const rules = existing
-        ? `the vault’s rules: ${existing.threshold} of ${existing.members.length} wallets and ${noticeText(existing.noticeSec)} of notice`
-        : `${need} of ${members.length} wallets and ${noticeText(notice)} of public notice`
+        ? `the vault’s rules: ${existing.threshold} of ${existing.members.length} wallets and ${noticePhrase(existing.noticeSec)}`
+        : `${need} of ${members.length} wallets and ${noticePhrase(notice, 'public notice')}`
       const yes = await confirm(
         existing ? 'Add to the team vault?' : 'Lock in a team vault?',
         `${what} go${what.includes(' and ') ? '' : 'es'} into a Squads vault. Moving ${what.includes(' and ') ? 'them' : 'it'} out needs ${rules}. ${
@@ -521,7 +560,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
       const signature = await signBuilt(wallet, built)
       setAmount('')
       void balance.refetch()
-      void vault.refreshNow()
+      vault.refreshNow().catch(() => {})
       // Holders find a vault through the token's team wallets, or a switch it holds; say so when neither applies.
       return {
         ok: true,
@@ -623,10 +662,10 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
       </View>
       {tooMuch ? <Text className="text-xs text-red-600 dark:text-red-400">That’s more than you hold.</Text> : null}
       {holdsMint ? (
-        <Chip label="Also lock the mint switch" on={lockMint} onPress={() => setLockMint(!lockMint)} />
+        <Check label="Also lock the mint switch" on={lockMint} onPress={() => setLockMint(!lockMint)} />
       ) : null}
       {holdsFreeze ? (
-        <Chip label="Also lock the freeze switch" on={lockFreeze} onPress={() => setLockFreeze(!lockFreeze)} />
+        <Check label="Also lock the freeze switch" on={lockFreeze} onPress={() => setLockFreeze(!lockFreeze)} />
       ) : null}
       <Button isDisabled={!!team.busy || !valid} onPress={lock}>
         <Button.Label>{existing ? 'Add to the vault' : 'Lock in a team vault'}</Button.Label>
@@ -645,7 +684,7 @@ function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: Team
   const [kind, setKind] = useState<Kind>('move')
   const [amount, setAmount] = useState('')
   const [to, setTo] = useState(me)
-  const dec = desk.chain?.decimals ?? 0
+  const dec = desk.chain!.decimals // VaultTeam shows this form only once the chain is read
   const sym = desk.token.symbol || 'tokens'
   const raw = parseAmount(amount, dec)
   const needsAmount = kind === 'move' || kind === 'burn' || kind === 'mint'
@@ -672,7 +711,7 @@ function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: Team
               : { amount: raw!.toString(), kind, to: to.trim() }
       const yes = await confirm(
         'Propose this to the team?',
-        `It shows on the vault card on ${sym}’s desk right away. It runs only after ${v.threshold} of ${v.members.length} team wallets approve (yours counts now) and ${noticeText(v.noticeSec)} of notice.`,
+        `It shows on the vault card on ${sym}’s desk right away. It runs only after ${v.threshold} of ${v.members.length} team wallets approve (yours counts now) and ${noticePhrase(v.noticeSec)}.`,
         'Propose',
       )
       if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
@@ -683,7 +722,7 @@ function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: Team
       })
       const signature = await signBuilt(wallet, built)
       setAmount('')
-      void vault.refreshNow()
+      vault.refreshNow().catch(() => {})
       return { ok: true, signature, text: 'Proposed, with your approval. Holders see it now.' }
     })
 

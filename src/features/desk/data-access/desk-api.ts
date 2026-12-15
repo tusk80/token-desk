@@ -34,9 +34,9 @@ const API_URLS = {
   'solana:mainnet': process.env.EXPO_PUBLIC_API_URL,
 }
 export type ApiCluster = keyof typeof API_URLS
-// The network picked in Settings, which offers only these two.
-export const apiCluster = (): ApiCluster =>
-  clusterStore.$clusterId.get() === 'solana:devnet' ? 'solana:devnet' : 'solana:mainnet'
+// The network picked in Settings, which offers only these two. Give `id` to map one read reactively.
+export const apiCluster = (id = clusterStore.$clusterId.get()): ApiCluster =>
+  id === 'solana:devnet' ? 'solana:devnet' : 'solana:mainnet'
 export const apiUrl = () => API_URLS[apiCluster()]
 // Solscan opens mainnet unless told otherwise.
 export const solscanQuery = () => (apiCluster() === 'solana:devnet' ? '?cluster=devnet' : '')
@@ -89,9 +89,10 @@ export class ServerError extends Error {
 }
 const retry = (failures: number, e: Error) => failures < 2 && !(e instanceof ServerError && e.status < 500)
 
-export async function get<T>(path: string, init?: RequestInit): Promise<T> {
-  const base = apiUrl()
-  if (!base) throw new Error(`No server set for ${apiCluster()}. Copy .env.example to .env.`)
+// `cluster`: which network's server; the one picked in Settings unless the caller knows better (alerts do).
+export async function get<T>(path: string, init?: RequestInit, cluster = apiCluster()): Promise<T> {
+  const base = API_URLS[cluster]
+  if (!base) throw new Error(`No server set for ${cluster}. Copy .env.example to .env.`)
   let res: Response
   try {
     res = await fetch(`${base}${path}`, init)

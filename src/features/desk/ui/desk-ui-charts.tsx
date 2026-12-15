@@ -291,6 +291,10 @@ export function CostChart({ points }: { points: DepthPoint[] }) {
                 {costLabel(p)}
               </HaloText>
             )
+          // Neighbouring sizes with the same answer share one label, or "no route" at $10K and $50K overprint.
+          const same = (j: number) =>
+            j >= 0 && j < sizes.length && !ok(find(side, sizes[j])) && costLabel(find(side, sizes[j])) === costLabel(p)
+          if (same(i - 1)) return null
           // Out of the other side's way: low if its point sits high, high otherwise.
           const q = find(other(side), s)
           const low = ok(q) && y(q.costPct) < (TOP + BASE) / 2
@@ -303,7 +307,7 @@ export function CostChart({ points }: { points: DepthPoint[] }) {
               x={`${x(s)}%`}
               y={low ? BASE - 8 - (1 - row) * 13 : TOP - 16 + row * 13}
             >
-              {`${side === 'sell' ? 'selling' : 'buying'}: ${costLabel(p)}`}
+              {`${side === 'sell' ? 'selling' : 'buying'}: ${costLabel(p)}${same(i + 1) ? ` from ${usd(s)}` : ''}`}
             </HaloText>
           )
         }),
@@ -407,7 +411,8 @@ export function PriceChart({ points, up }: { points: ChartPoint[]; up: boolean }
   // A flat price sits mid-height instead of on the floor.
   const y = (v: number) => (hi > lo ? PAD + (1 - (v - lo) / (hi - lo)) * (PRICE_H - 2 * PAD) : PRICE_H / 2)
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.close).toFixed(1)}`).join('')
-  const bar = Math.max(1, w / points.length - 1)
+  // Capped, so a quiet day's handful of candles doesn't draw slabs.
+  const bar = Math.min(8, Math.max(1, w / points.length - 1))
   return (
     <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: PRICE_H + VOL_H + PAD }}>
       {w > 0 ? (
@@ -429,7 +434,7 @@ export function PriceChart({ points, up }: { points: ChartPoint[]; up: boolean }
                 height={Math.max(1, (p.volume / maxVol) * VOL_H)}
                 key={p.t}
                 width={bar}
-                x={Math.max(0, x(p.t) - bar / 2)}
+                x={Math.min(w - bar, Math.max(0, x(p.t) - bar / 2))}
                 y={PRICE_H + PAD + VOL_H - Math.max(1, (p.volume / maxVol) * VOL_H)}
               />
             ) : null,
