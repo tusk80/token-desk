@@ -1,16 +1,19 @@
 # Token Desk
 
-Token Desk is a phone desk for the team behind a small Solana token. The team signs in with its own wallet and acts
-from there, and every holder can see what the team can and can't do with its tokens.
+Token Desk is a phone app for the team behind a small Solana token. Holders of a small token can't tell whether the
+team can dump its tokens, print more or freeze wallets. With Token Desk the team acts from its own wallet and puts that
+power behind a public countdown that every holder can see.
 
-- **Act from the team's wallet:** buy back the token, burn it, give up the mint or freeze switch, all signed in the
-  team's own wallet.
+- **Act from the team's wallet:** buy back the token, burn it, or give up the mint or freeze authority (the app calls
+  these "switches"), all signed in the team's own wallet.
 - **Show holders:** lock team tokens and the switches in a Squads vault. After that they move only with enough team
-  approvals and after a public notice, and every holder's desk shows the move with a countdown. The token's other locks
-  and its top holders are there too.
+  approvals, each from a member's own phone, and after a public notice. Every holder's desk shows the move with a
+  countdown, and holders who starred the token get a notification. The token's other locks and its top holders are
+  there too.
 - **See the market:** a price and volume chart, its top 20 pools, which pools have drifted from the main price, what a
   $1K to $50K trade would cost, who is buying and selling, and how much of the volume is real. Built on CoinGecko's
-  on-chain data.
+  on-chain data, which also finds the team's wallets (the creator CoinGecko records), prices each proposed vault move
+  against the market, and tags the team and its vault among the top holders.
 
 Starred tokens are checked in the background, and the phone gets a notification when something changes. Holders can
 open any token and see the same desk the team sees.
@@ -21,6 +24,7 @@ Mobile template `expo-kit-wallet`. The first commit in this repository is the un
 
 - APK: [token-desk-1.0.1.apk](https://github.com/tusk80/token-desk/releases/download/v1.0.1/token-desk-1.0.1.apk)
   from the [v1.0.1 release](https://github.com/tusk80/token-desk/releases/tag/v1.0.1), which also says how to try it
+  (or see [Try a vault with test tokens](#try-a-vault-with-test-tokens))
 - Demo video: _link, added before submission_
 - API server: https://token-desk.tester80.workers.dev (mainnet) and https://token-desk-devnet.tester80.workers.dev
   (devnet, for trying vaults with free test tokens)
@@ -62,31 +66,33 @@ want to read it or run your own copy.
 
 ## What the app shows
 
-| Card                      | What you see                                                                                                                                                                                                                 | Source                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Overview                  | Price, market cap, money in pools, 24h volume, holders, share held by the top 10                                                                                                                                             | CoinGecko token data                          |
-| Price                     | The main pool's price and volume over 24 hours, 7 days or 30 days, with the change, high and low                                                                                                                             | CoinGecko pool OHLCV                          |
-| Team vault                | The vault, its rules, open proposals with countdowns and price impact, and recent ones that ran or were stopped                                                                                                              | Squads accounts on Solana, Jupiter quotes     |
-| Locks                     | Tokens held back on Streamflow and Jupiter Lock: how much, until when, and whether the maker can take them back early                                                                                                        | Lock accounts on Solana                       |
-| Top holders               | The 10 largest holders with CoinGecko's labels, the team's wallets and vault tagged, and how much the team holds outside a vault                                                                                             | CoinGecko top holders (Analyst plan)          |
-| The token's switches      | Whether anyone can still mint more or freeze holders, who holds each switch, and any Token-2022 extensions                                                                                                                   | Solana chain (`getAccountInfo`)               |
-| Pools                     | The top 20 pools with their liquidity and volume, and any active pool 1% or more off the main pool                                                                                                                           | CoinGecko pools for the token                 |
-| What a big trade costs    | Price impact of selling and buying $1K, $10K and $50K on the best route                                                                                                                                                      | Jupiter quotes, compared with a $100 quote    |
-| Who is buying and selling | Net flow, the biggest sellers (including those selling in slices) and the biggest buyers                                                                                                                                     | CoinGecko trades from the 3 busiest pools     |
-| How real is the volume    | Wallets that bought and sold back to flat in one pool, bots trading both ways in one block, arbitrage between pools, and trades CoinGecko marks as anomalous                                                                 | The same trades                               |
-| Team mode                 | Sign in as the team, lock tokens in a vault, propose, approve, reject and run moves, buy back, burn, give up a switch                                                                                                        | Mobile Wallet Adapter                         |
-| Alerts                    | A notification when money leaves the pools, a new pool opens, a pool drifts off price, the price moves 15% or more, a switch changes hands, or the team proposes, approves, runs or stops a vault move, plus a daily summary | The same desk data, checked in the background |
+| Card                      | What you see                                                                                                                                                                                                                                                                   | Source                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Overview                  | Price, market cap (FDV when CoinGecko has no market cap), money in the top 20 pools, 24h volume, holders, share held by the top 10                                                                                                                                             | CoinGecko token info and pools                |
+| Price                     | The main pool's price and volume over 24 hours, 7 days or 30 days, with the change, high and low                                                                                                                                                                               | CoinGecko pool OHLCV                          |
+| Team vault                | The vault, its rules, open proposals with countdowns and price impact, and recent ones that ran or were stopped                                                                                                                                                                | Squads accounts on Solana, Jupiter quotes     |
+| Locks                     | Tokens held back on Streamflow and Jupiter Lock: how much, until when, and whether the maker can take them back early                                                                                                                                                          | Lock accounts on Solana                       |
+| Top holders               | The 10 largest holders with CoinGecko's labels, the team's wallets and vault tagged, and how much the known team wallets among the top 20 hold outside a vault                                                                                                                 | CoinGecko top holders (Analyst plan)          |
+| The token's switches      | Whether anyone can still mint more or freeze holders, who holds each switch, and any Token-2022 extensions                                                                                                                                                                     | Solana chain (`getAccountInfo`)               |
+| Pools                     | The top 20 pools from CoinGecko, the 8 largest listed with their liquidity and volume and the rest summed, and any active pool 1% or more off the main pool                                                                                                                    | CoinGecko pools for the token                 |
+| What a big trade costs    | Price impact of selling and buying $1K, $10K and $50K on the best route                                                                                                                                                                                                        | Jupiter quotes, compared with a $100 quote    |
+| Who is buying and selling | Net flow, the biggest sellers (including those selling in slices) and the biggest buyers                                                                                                                                                                                       | CoinGecko trades from the 3 busiest pools     |
+| How real is the volume    | Wallets that bought and sold back to flat in one pool, bots trading both ways in one block, arbitrage between pools, and trades CoinGecko marks as anomalous                                                                                                                   | The same trades                               |
+| Team mode                 | Sign in as the team, lock tokens in a vault, propose, approve, reject and run moves, buy back, burn, give up a switch                                                                                                                                                          | Mobile Wallet Adapter                         |
+| Alerts                    | A notification when money in pools falls 20% or more, a new pool opens (tokens with under 20 pools), a pool drifts 3% or more off price, the price moves 15% or more, a switch changes hands, or the team proposes, approves, runs or stops a vault move, plus a daily summary | The same desk data, checked in the background |
 
 The app calls the mint and freeze authority "switches", since that is easier to follow for someone who doesn't read
 token programs.
 
 How it reports what it found:
 
-- Trade windows are shown as measured, for example "300 trades over 1 h". Quiet or very small pools are skipped with
-  a reason, and anything the app could not read is listed under "Couldn't check" instead of being shown as fine.
-- The volume card lists the wallets and amounts behind each finding. There is no overall score.
-- Team actions only appear when the chain shows your wallet can do them. Each asks for confirmation, and the app
-  reports success only once the transaction is confirmed.
+- Trade windows are shown as measured, for example "300 trades over 1 h". Price gaps are compared only between pools
+  with $5K or more that traded in the last hour; if fewer than two qualify, the app says so. Anything the app could not
+  read is listed under "Couldn't check" instead of being shown as fine.
+- The volume card names the wallets that bought and sold back to flat, with their amounts; bots, arbitrage and
+  anomalous trades are shown as counts and dollar totals. There is no overall score.
+- Giving up a switch appears only for the wallet that holds it, and vault votes only for members; buyback works from
+  any wallet. Each action asks for confirmation, and the app reports success only once the transaction is confirmed.
 
 ## The team vault
 
@@ -105,7 +111,7 @@ tokens and the token's switches. It doesn't lock the money in the pools.
 What holders see on the token's desk:
 
 - How much of the supply the vault holds, which switches it holds, how many approvals a move needs, and the notice.
-- Each open proposal in plain words ("Move 50,000,000 TDD to 7xKX…9fQa"), who approved it, and its countdown.
+- Each open proposal in plain words ("Move 50,000,000 TDD to 7xKX…9fQa"), how many approvals it has, and its countdown.
 - For a move, what selling that amount at once would cost, from live Jupiter quotes.
 - Changes to the vault's own rules (members, approvals, notice), including ones made in Squads' own app. Anything the
   app can't read is shown as "Something Token Desk can't read: check it on Squads before it runs", never as
@@ -114,31 +120,31 @@ What holders see on the token's desk:
   Vaults made in Token Desk have no such key: their rules change only through the same approvals and notice.
 
 A vault only covers what is inside it. The Top holders card tags the team's wallets and the vault, and says how much
-the team holds outside it, since those tokens can still move with no notice.
+the known team wallets among the top 20 hold outside it, since those tokens can still move with no notice.
 
 The vault's address is worked out from the wallet that created it, so the app finds it from the token's known team
 wallets (switch holders and the creator CoinGecko records), with no list of vaults to keep.
 
-## How the CoinGecko API is used
+## How Coingecko API is used
 
 Apart from the depth table, the switches, the vault and the locks, every number on the desk comes from CoinGecko's
 on-chain API. The mainnet server uses the Analyst plan.
 
-| Endpoint                                                  | Used for                                                                                                                  |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `/onchain/networks/solana/tokens/{mint}/info`             | Name, logo, holder count and top-10 share, and the creator CoinGecko records (`developer_address`), used to find the team |
-| `/onchain/networks/solana/tokens/{mint}`                  | Price, market cap, total liquidity and 24h volume. The price also sizes the depth quotes and the vault's price impact.    |
-| `/onchain/networks/solana/tokens/{mint}/pools`            | The token's top 20 pools: liquidity, volume, buys and sells, and each pool's price for the gap check                      |
-| `/onchain/networks/solana/pools/{pool}/trades`            | Trades with the wallet behind each one (and `is_anomalous`), for the flow and volume cards                                |
-| `/onchain/networks/solana/tokens/{mint}/top_holders`      | The 20 largest holders with labels and share of supply, for the Top holders card (Analyst plan)                           |
-| `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` | The Price card: the main pool's candles in USD for 24 hours, 7 days or 30 days, priced on the token's side of the pair    |
+| Endpoint                                                  | Used for                                                                                                                          |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `/onchain/networks/solana/tokens/{mint}/info`             | Name, logo, holder count and top-10 share, and the creator CoinGecko records (`developer_address`), used to find the team         |
+| `/onchain/networks/solana/tokens/{mint}`                  | Price, market cap (or FDV when there is none) and 24h volume. The price also sizes the depth quotes and the vault's price impact. |
+| `/onchain/networks/solana/tokens/{mint}/pools`            | The token's top 20 pools: liquidity, volume, buys and sells, and each pool's price for the gap check                              |
+| `/onchain/networks/solana/pools/{pool}/trades`            | Trades with the wallet behind each one (and `is_anomalous`), for the flow and volume cards                                        |
+| `/onchain/networks/solana/tokens/{mint}/top_holders`      | The 20 largest holders with labels and share of supply, for the Top holders card (Analyst plan)                                   |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` | The Price card: the main pool's candles in USD for 24 hours, 7 days or 30 days, priced on the token's side of the pair            |
 
-Three details affect whether the numbers are right. Tests for them are in `server/test/`.
+Three details affect whether the numbers are right. Tests for the first two are in `server/test/`.
 
 - CoinGecko gives a pool's price, buys and sells for its base token. When the token you're looking at is the quote
   side (JUP in the `MET / JUP` pool), the server reads the quote price and swaps buys with sells.
-- A busy pool returns its latest 300 trades, which can cover only a few minutes. The app shows each pool's actual
-  window.
+- A busy pool returns its latest 300 trades, which can cover only a few minutes. The app shows the time span
+  those trades actually cover.
 - CoinGecko labels some unknown holders "Wallet 3". The Top holders card shows only real labels, such as an exchange
   name, and the address otherwise. Without the Analyst plan the card shows as "Couldn't check".
 
@@ -240,7 +246,7 @@ In the app, with any Mobile Wallet Adapter wallet (Solana Mobile's Fake Wallet w
 
 1. On the home screen, under **Try the team vault**, tap **Switch to Devnet to try it**, then **Make me a test token**.
    The devnet server makes a Token Desk Demo (TDD) token whose whole supply and both switches belong to your wallet,
-   and sends 0.02 devnet SOL for fees.
+   and tops your wallet up to 0.02 devnet SOL for fees.
 2. On the token's **Team** tab, sign in as the team, then lock some of it in a team vault. On devnet the notice starts
    at 1 minute, enough to watch the whole flow.
 3. Propose a move, wait out the notice, and run it. The **Overview** tab shows what holders see at each step.

@@ -171,7 +171,7 @@ export function DeskFeatureTeam({ desk, team, vault }: { desk: Desk; team: Team;
                 : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
           </Text>
           <Text className={`text-sm leading-5 ${SUB}`}>
-            Your team actions sit in the bar at the bottom of the screen, on every view.
+            Buy back, burn and give up sit in the bar at the bottom of the screen; the team vault is below.
           </Text>
         </>
       )}

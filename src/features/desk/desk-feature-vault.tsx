@@ -68,7 +68,7 @@ export function VaultCard({ desk, team, vault }: { desk: Desk; team?: Team; vaul
       ) : !vault.data.vaults.length ? (
         <>
           <Text className={`text-sm leading-5 ${INK}`}>
-            No team vault holds {sym} or its switches. Team tokens can move at any time, with no notice to holders.
+            Token Desk found no team vault for {sym}. Team tokens can move at any time, with no notice to holders.
           </Text>
           <Muted>
             Token Desk looks for a Squads vault made by {sym}’s team wallets (
@@ -175,8 +175,7 @@ export function LocksCard({ desk, locks }: { desk: Desk; locks: UseQueryResult<T
               .map((s) => s.name)
               .join(' and ')}. `
           : ''}
-        A lock releases its tokens on a date, all at once and with no notice. A team vault gives notice before every
-        move.
+        A lock releases its tokens on a fixed schedule, with no notice. A team vault gives notice before every move.
       </Muted>
     </Panel>
   )
@@ -504,7 +503,11 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
         : `${need} of ${members.length} wallets and ${noticeText(notice)} of public notice`
       const yes = await confirm(
         existing ? 'Add to the team vault?' : 'Lock in a team vault?',
-        `${what} go${what.includes(' and ') ? '' : 'es'} into a Squads vault. Moving ${what.includes(' and ') ? 'them' : 'it'} out needs ${rules}. You can’t take it back alone.`,
+        `${what} go${what.includes(' and ') ? '' : 'es'} into a Squads vault. Moving ${what.includes(' and ') ? 'them' : 'it'} out needs ${rules}. ${
+          (existing ? existing.threshold : need) >= 2
+            ? 'You can’t take it back alone.'
+            : 'With 1 approval, any one team wallet can move it after the notice.'
+        }`,
         'Lock',
       )
       if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }

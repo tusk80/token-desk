@@ -392,22 +392,23 @@ function PriceCard({ desk }: { desk: Desk }) {
     )
   return (
     <Panel title="Price">
-      <View accessibilityRole="radiogroup" className="flex-row gap-2">
+      <View accessibilityLabel="Chart range" accessibilityRole="radiogroup" className="flex-row gap-2">
         {RANGES.map(([value, label]) => (
           <Chip key={value} label={label} on={range === value} onPress={() => setRange(value)} />
         ))}
       </View>
       {chart.isPending ? (
         <Loading />
-      ) : chart.isError ? (
-        <Muted>{`Couldn’t load the chart: ${chart.error.message}`}</Muted>
+      ) : !chart.data ? (
+        // A failed refresh keeps the last good chart; this is only for a chart that never loaded.
+        <Muted>{`Couldn’t load the chart: ${chart.error?.message ?? ''}`}</Muted>
       ) : chart.data.note ? (
         <Muted>{chart.data.note}</Muted>
       ) : points.length < 2 ? (
         <Muted>{`No trades in the main pool in the last ${RANGES.find(([v]) => v === range)![1]}.`}</Muted>
       ) : (
         <>
-          <View className="flex-row items-baseline gap-2">
+          <View className="flex-row flex-wrap items-baseline gap-x-2">
             <Text className={`text-2xl font-semibold ${INK}`}>{price(last.close)}</Text>
             <Text className="text-sm font-semibold" style={{ color: change >= 0 ? k.buy : k.sell }}>
               {`${gapPct(change)} over ${over}`}
