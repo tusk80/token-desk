@@ -5,7 +5,7 @@ team can dump its tokens, print more or freeze wallets. With Token Desk the team
 power behind a public countdown that every holder can see.
 
 - **Act from the team's wallet:** buy back the token, burn it, or give up the mint or freeze authority (the app calls
-  these "switches"), all signed in the team's own wallet.
+  these "switches", which is easier to follow for someone who doesn't read token programs).
 - **Show holders:** lock team tokens and the switches in a Squads vault. After that they move only with enough team
   approvals, each from a member's own phone, and after a public notice. Every holder's desk shows the move with a
   countdown, and holders who starred the token get a notification. The token's other locks and its top holders are
@@ -42,7 +42,7 @@ and BONK's desk with its price chart (mainnet).
 
 ## Keys and privacy
 
-Token Desk never asks for a seed phrase or a private key, and there is no sign-up. It connects to your wallet (Phantom,
+Token Desk never asks for a seed phrase or a private key, and there is no sign-up. It connects to your wallet (such as Phantom,
 Solflare or the Seeker wallet) through Mobile Wallet Adapter. The wallet keeps the keys and shows you each transaction
 before you approve it. Signing in as the team is a message signature: it costs nothing and sends nothing.
 
@@ -80,9 +80,6 @@ want to read it or run your own copy.
 | How real is the volume    | Wallets that bought and sold back to flat in one pool, bots trading both ways in one block, arbitrage between pools, and trades CoinGecko marks as anomalous                                                                                                                   | The same trades                               |
 | Team mode                 | Sign in as the team, lock tokens in a vault, propose, approve, reject and run moves, buy back, burn, give up a switch                                                                                                                                                          | Mobile Wallet Adapter                         |
 | Alerts                    | A notification when money in pools falls 20% or more, a new pool opens (tokens with under 20 pools), a pool drifts 3% or more off price, the price moves 15% or more, a switch changes hands, or the team proposes, approves, runs or stops a vault move, plus a daily summary | The same desk data, checked in the background |
-
-The app calls the mint and freeze authority "switches", since that is easier to follow for someone who doesn't read
-token programs.
 
 How it reports what it found:
 
@@ -159,7 +156,7 @@ CoinGecko's [attribution guide](https://brand.coingecko.com/resources/attributio
 
 ## How Solana Mobile is used
 
-The app is the official `expo-kit-wallet` template from the Solana Mobile CLI: Expo, React Native, Solana Kit, and
+The app is built on the official `expo-kit-wallet` template from the Solana Mobile CLI: Expo, React Native, Solana Kit, and
 Mobile Wallet Adapter through `@wallet-ui/react-native-kit`. Every signature happens in the user's wallet.
 
 - Signing in as the team uses Sign In With Solana (`signIn`), in one wallet visit. If the wallet holds a switch or is
@@ -174,21 +171,21 @@ Mobile Wallet Adapter through `@wallet-ui/react-native-kit`. Every signature hap
   (`expo-notifications`). Tapping one opens that token.
 
 The app uses mainnet by default, since that is where a token's market is. Devnet can be chosen in Settings, and the
-app then reads everything through the devnet copy of the server. The
-template's `.skr` domain and Seeker Genesis Token badge on the Wallet tab are still there.
+app then reads token and vault data through the devnet copy of the server. The template's `.skr` domain and Seeker Genesis
+Token badge on the Wallet tab are still there.
 
 ## How it was tested
 
-| What                                  | How                                                                                                                                                                                                                                                                                 |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server logic                          | 54 unit tests (`npm test` in `server/`): pools, quote-side tokens, spam pools, flow, volume evidence, depth, lock decoding, vault input checks, top holders, assetlinks, the devnet-only test tokens, log redaction                                                                 |
-| The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                   |
-| The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice  |
-| Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                    |
-| Wallet flow with Fake Wallet          | Solana Mobile's Fake Wallet, the wallet judges may use, on the Android emulator against devnet: connect, sign in as the team, lock, propose, and run after the notice                                                                                                               |
-| Market cards and team mode on a phone | An Android phone with Phantom on mainnet: the desk, signing in, a buyback, a burn, and alerts                                                                                                                                                                                       |
-| Top holders                           | Live mainnet server with the Analyst key: for JUP, BONK and BERN the top-10 share from the list matches CoinGecko's own figure                                                                                                                                                      |
-| Price chart                           | The server against CoinGecko: the 24-hour volume from BONK's candles matched the pool's own 24-hour figure, and asking for SOL's side of the Bonk/SOL pool returned SOL's price, not BONK's. On the Android emulator: BONK in all three ranges and BERN, a quiet token, over 7 days |
+| What                                  | How                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server logic                          | 95 unit tests (`npm test` in `server/`): pools, quote-side tokens, spam pools, flow, volume evidence, depth, lock decoding and schedules, vault input checks and proposal decoding, top holders, every route's input checks, the RPC proxy, the price chart, assetlinks, the devnet-only test tokens, log redaction |
+| The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                                                   |
+| The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice                                  |
+| Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                                                    |
+| Wallet flow with Fake Wallet          | Solana Mobile's Fake Wallet, the wallet judges may use, on the Android emulator against devnet: connect, sign in as the team, lock, propose, and run after the notice                                                                                                                                               |
+| Market cards and team mode on a phone | An Android phone with Phantom on mainnet: the desk, signing in, a buyback, a burn, and alerts                                                                                                                                                                                                                       |
+| Top holders                           | Live mainnet server with the Analyst key: for JUP, BONK and BERN the top-10 share from the list matches CoinGecko's own figure                                                                                                                                                                                      |
+| Price chart                           | The server against CoinGecko: the 24-hour volume from BONK's candles matched the pool's own 24-hour figure, and asking for SOL's side of the Bonk/SOL pool returned SOL's price, not BONK's. On the Android emulator: BONK in all three ranges and BERN, a quiet token, over 7 days                                 |
 
 ## Architecture
 
@@ -255,8 +252,8 @@ In the app, with any Mobile Wallet Adapter wallet (Solana Mobile's Fake Wallet w
 3. Propose a move, wait out the notice, and run it. The **Overview** tab shows what holders see at each step.
 
 Approve each transaction in the wallet within about half a minute: it carries a recent blockhash that expires, and
-Fake Wallet then reports it couldn't send it. Tapping the action again builds a fresh one. Tokens you starred on mainnet show as not found while the app is on
-devnet; switch back in Settings to see them.
+Fake Wallet then reports it couldn't send it. Tapping the action again builds a fresh one. Stars and alerts are kept per
+network, so tokens you starred on mainnet come back when you switch back in Settings.
 
 `server/scripts/demo-token.ts` makes the same test token from the command line, for testing with several wallets.
 
