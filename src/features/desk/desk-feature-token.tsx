@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BackHandler, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import {
+  apiCluster,
   solscanQuery,
   busiestPools,
   useChart,
@@ -376,6 +377,19 @@ function PriceCard({ desk }: { desk: Desk }) {
   const traded = points.reduce((s, p) => s + p.volume, 0)
   // A quiet pool may not have traded the whole range: say how long the line really covers.
   const over = first && last ? span(new Date(first.t * 1000).toISOString(), new Date(last.t * 1000).toISOString()) : ''
+  // No pool means nothing to chart, so no range to pick either.
+  if (!pool)
+    return (
+      <Panel title="Price">
+        <Muted>
+          {apiCluster() === 'solana:devnet'
+            ? 'Devnet has no market, so there’s no price chart.'
+            : desk.pools
+              ? 'No pools trade this token yet, so there’s no price chart.'
+              : 'Couldn’t load the pools, so there’s no price chart.'}
+        </Muted>
+      </Panel>
+    )
   return (
     <Panel title="Price">
       <View accessibilityRole="radiogroup" className="flex-row gap-2">
@@ -383,9 +397,7 @@ function PriceCard({ desk }: { desk: Desk }) {
           <Chip key={value} label={label} on={range === value} onPress={() => setRange(value)} />
         ))}
       </View>
-      {!pool ? (
-        <Muted>No pool to chart.</Muted>
-      ) : chart.isPending ? (
+      {chart.isPending ? (
         <Loading />
       ) : chart.isError ? (
         <Muted>{`Couldn’t load the chart: ${chart.error.message}`}</Muted>
@@ -406,11 +418,8 @@ function PriceCard({ desk }: { desk: Desk }) {
           >
             <PriceChart points={points} up={change >= 0} />
           </Chart>
-          <View className="flex-row justify-between">
-            <Text className={`text-xs ${SUB}`}>{`High ${price(high)} · Low ${price(low)}`}</Text>
-            <Text className={`text-xs ${SUB}`}>{`${usd(traded)} traded`}</Text>
-          </View>
-          <Muted>{`${pool.name} on ${pool.dex}, the main pool. Price and volume from CoinGecko.`}</Muted>
+          <Text className={`text-xs ${SUB}`}>{`High ${price(high)} · Low ${price(low)}`}</Text>
+          <Muted>{`${pool.name} on ${pool.dex}, the main pool: ${usd(traded)} traded over ${over}. Price and volume from CoinGecko.`}</Muted>
         </>
       )}
     </Panel>
