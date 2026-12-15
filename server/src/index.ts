@@ -281,7 +281,12 @@ async function chart(env: Env, mint: string, pool: string, range: ChartRange) {
   const raw = await cg<{ data: { attributes: { ohlcv_list: number[][] } } }>(
     env,
     `/onchain/networks/solana/pools/${pool}/ohlcv/${CHART_RANGES[range]}&token=${mint}&currency=usd&include_empty_intervals=true`,
-  );
+  ).catch((e) => {
+    // A 4xx other than rate limiting means this isn't a pool of this token, which waiting won't fix.
+    if (e instanceof UpstreamError && e.status >= 400 && e.status < 500 && e.status !== 429)
+      throw new InputError("CoinGecko has no chart for that token in that pool. Give one of the token's pools.");
+    throw e;
+  });
   // CoinGecko's candles end at the pool's last trade, not now: a pool idle for a year would chart that year as today.
   const since = Date.now() / 1000 - CHART_SECONDS[range];
   const points = (raw.data?.attributes?.ohlcv_list ?? [])
