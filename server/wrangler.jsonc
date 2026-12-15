@@ -8,6 +8,14 @@
   "assets": { "directory": "./public" },
   // Keys are secrets, never vars (`npx wrangler secret put NAME`, or .dev.vars locally): CG_API_KEY, and
   // SOLANA_RPC_URL when it is a keyed RPC such as Helius (unset = the public node).
+  // Per network address, counted by Cloudflare per location (period: 10 or 60 s). A second layer: Cloudflare calls
+  // it permissive and eventually consistent, and a 700-call test burst saw no 429, so /rpc keeps its in-memory limit.
+  // /rpc: a confirmation polls ~120 times a minute, so ten times that. /api: a desk screen makes about six calls a
+  // minute. Each namespace_id is unique in the account, so mainnet and devnet keep separate counts.
+  "ratelimits": [
+    { "name": "RPC_LIMIT", "namespace_id": "72401", "simple": { "limit": 1200, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "72402", "simple": { "limit": 300, "period": 60 } }
+  ],
   "vars": {
     "CG_PLAN": "pro",
     "JUP_API": "https://lite-api.jup.ag/swap/v1"
@@ -17,7 +25,12 @@
     // Its own secret: npx wrangler secret put SOLANA_RPC_URL --env devnet (a devnet RPC URL).
     "devnet": {
       "name": "token-desk-devnet",
-      "vars": { "CLUSTER": "devnet", "CG_PLAN": "demo", "JUP_API": "https://lite-api.jup.ag/swap/v1" }
+      "vars": { "CLUSTER": "devnet", "CG_PLAN": "demo", "JUP_API": "https://lite-api.jup.ag/swap/v1" },
+      // Bindings aren't inherited by an env, so devnet names its own (same limits, its own counts).
+      "ratelimits": [
+        { "name": "RPC_LIMIT", "namespace_id": "72403", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "API_LIMIT", "namespace_id": "72404", "simple": { "limit": 300, "period": 60 } }
+      ]
     }
   }
 }

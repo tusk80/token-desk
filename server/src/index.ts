@@ -44,6 +44,22 @@ interface Env {
   CLUSTER?: string; // "devnet" for the test copy (wrangler env devnet); unset = mainnet
   // Devnet copy only: a throwaway devnet key (JSON byte array) that pays for test tokens. Devnet SOL has no value.
   DEVNET_FAUCET_KEY?: string;
+  // Cloudflare rate-limit bindings (wrangler.jsonc), counted per network address.
+  RPC_LIMIT?: RateLimit;
+  API_LIMIT?: RateLimit;
+}
+
+// Cloudflare's binding, counted per location in the background. Its docs call it permissive and eventually
+// consistent: a 700-call burst from one address got no 429 on Dec 15, so the in-memory limit below stays the tested
+// guard for /rpc. A missing binding or a failed count lets the call through: a broken limiter must not block the app.
+async function overLimit(limiter: RateLimit | undefined, req: Request): Promise<boolean> {
+  if (!limiter) return false;
+  const key = req.headers.get("cf-connecting-ip") ?? "unknown";
+  const { success } = await limiter.limit({ key }).catch((e) => {
+    console.log("rate limit check failed", e instanceof Error ? e.message : String(e));
+    return { success: true };
+  });
+  return !success;
 }
 
 // The devnet copy runs the same code for trying vaults with free test tokens. CoinGecko and Jupiter have no
@@ -660,7 +676,7 @@ const MAX_RPC_BODY = 64_000;
 
 // A confirmation polls about twice a second (status and block height) for up to 150 s, ~120 calls a minute: this
 // leaves ten times that per network address, enough for a few phones behind one router.
-// shortcut: per-isolate memory, so many isolates let more through; a Cloudflare rate-limit rule on /rpc is the real fix.
+// shortcut: per-isolate memory, so many isolates let more through; RPC_LIMIT (Cloudflare's binding) is a second layer.
 const RPC_PER_MINUTE = 1_200;
 const rpcCalls = new Map<string, { from: number; n: number }>();
 const rpcLimited = (ip: string) => {
@@ -673,7 +689,7 @@ const rpcLimited = (ip: string) => {
 };
 
 async function rpcProxy(req: Request, env: Env): Promise<Response> {
-  if (rpcLimited(req.headers.get("cf-connecting-ip") ?? "unknown"))
+  if (rpcLimited(req.headers.get("cf-connecting-ip") ?? "unknown") || (await overLimit(env.RPC_LIMIT, req)))
     return json({ jsonrpc: "2.0", id: null, error: { code: -32005, message: "Too many requests to the Token Desk RPC proxy. Wait a minute." } }, 429);
   const text = await req.text();
   if (text.length > MAX_RPC_BODY) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large for the Token Desk RPC proxy" } }, 413);
@@ -718,7 +734,8 @@ const ASSET_LINKS = [
 // devnet copy pays for it with a throwaway devnet key; the mainnet server has no key and no such endpoint.
 // shortcut: no per-wallet limit; each try costs the key about 0.03 devnet SOL. Add one if the key runs dry.
 const TRY_SOL = 20_000_000; // lamports the wallet gets for fees: a lock, a proposal and a run cost about 3.4M
-// shortcut: per-isolate memory, so a busy Worker with many isolates lets more through; use a rate-limit binding if abused.
+// shortcut: per-isolate memory, so a busy Worker with many isolates lets more through. Cloudflare's rate-limit binding
+// counts only 10 s or 60 s windows (API_LIMIT covers this route per minute); an hourly cap needs a Durable Object if abused.
 const tries = new Map<string, number[]>();
 const TRIES_PER_HOUR = 10;
 async function tryToken(req: Request, env: Env): Promise<Response> {
@@ -790,6 +807,8 @@ export default {
         console.log("rpc error", redact(env, e));
         return json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "The Solana node didn't answer. Try again." } }, 502);
       });
+    if (url.pathname.startsWith("/api/") && (await overLimit(env.API_LIMIT, req)))
+      return json({ error: "Too many requests from your network. Wait a minute and try again." }, 429);
     if (url.pathname === "/api/try" && req.method === "POST") return tryToken(req, env);
     // Exactly "application/json": the wallets' verifier rejects any charset suffix.
     if (url.pathname === "/.well-known/assetlinks.json")

@@ -7,7 +7,7 @@ import jupPools from "./fixtures/jup-pools.json";
 const addr = () => Keypair.generate().publicKey.toBase58();
 const MAINNET = { CG_API_KEY: "test-cg-key-0000", CG_PLAN: "pro", JUP_API: "https://lite-api.jup.ag/swap/v1" };
 const DEVNET = { ...MAINNET, CLUSTER: "devnet" };
-const call = (path: string, env: Record<string, string> = MAINNET, init?: RequestInit) => worker.fetch(new Request(`https://x${path}`, init), env as any);
+const call = (path: string, env: Record<string, unknown> = MAINNET, init?: RequestInit) => worker.fetch(new Request(`https://x${path}`, init), env as any);
 const jsonRes = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const stub = (answer: (url: string, init?: RequestInit) => Response | Promise<Response>) => {
   const f = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => answer(String(input), init));
@@ -171,6 +171,34 @@ describe("/rpc", () => {
     expect(((await over.json()) as any).error.code).toBe(-32005);
     expect((await from("198.51.100.8")).status).toBe(400);
     expect(f).not.toHaveBeenCalled();
+  });
+
+  it("also answers a JSON-RPC 429 when Cloudflare's limiter refuses that network address, before any node is called", async () => {
+    const f = stub(() => jsonRes({}));
+    const keys: string[] = [];
+    const RPC_LIMIT = { limit: async ({ key }: { key: string }) => (keys.push(key), { success: key !== "198.51.100.17" }) };
+    const from = (ip: string) => call("/rpc", { ...MAINNET, RPC_LIMIT }, { method: "POST", body: "{}", headers: { "cf-connecting-ip": ip } });
+    const over = await from("198.51.100.17");
+    expect(over.status).toBe(429);
+    expect(over.headers.get("access-control-allow-origin")).toBe("*");
+    expect(((await over.json()) as any).error.code).toBe(-32005);
+    expect((await from("198.51.100.18")).status).toBe(400); // let through, then refused as no method
+    expect(keys).toEqual(["198.51.100.17", "198.51.100.18"]);
+    expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("/api rate limit", () => {
+  it("answers 429 before calling CoinGecko when the limiter refuses, and lets calls through if the limiter fails", async () => {
+    const f = stub(() => new Response("", { status: 500 }));
+    const refuse = { limit: async () => ({ success: false }) };
+    const res = await call(`/api/desk?mint=${addr()}`, { ...MAINNET, API_LIMIT: refuse }, { headers: { "cf-connecting-ip": "198.51.100.9" } });
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as any).error).toContain("Wait a minute");
+    expect(f).not.toHaveBeenCalled();
+    const broken = { limit: async () => Promise.reject(new Error("limiter down")) };
+    expect((await call(`/api/desk?mint=${addr()}`, { ...MAINNET, API_LIMIT: broken })).status).not.toBe(429);
+    expect(f).toHaveBeenCalled();
   });
 });
 
