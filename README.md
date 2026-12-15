@@ -58,7 +58,7 @@ test tokens (devnet tokens and SOL have no value). This is everything they recei
 | Lock, propose, vote or run | Public wallet addresses, amounts, and the vault's rules          | Builds the unsigned Squads transaction and returns it. Only your wallet can sign it.                                                             |
 | Buy back                   | Your public wallet address and the SOL amount                    | Asks Jupiter for an unsigned swap for that address and returns it. Only your wallet can sign it.                                                 |
 | Solana reads (`/rpc`)      | Public addresses and transaction ids                             | Forwards read-only calls to a Solana node. Requests to send a transaction are refused.                                                           |
-| Make a test token (devnet) | Your public wallet address                                       | Makes a test token whose supply and switches are yours, and tops your wallet up to 0.02 devnet SOL for fees. Devnet only, 3 an hour per network. |
+| Make a test token (devnet) | Your public wallet address                                       | Makes a test token whose supply and switches are yours, and tops your wallet up to 0.02 devnet SOL for fees. Devnet only, 10 an hour per network. |
 
 It has no database, user accounts or analytics, and everything it sees is public on chain. Its logs strip API keys and
 RPC URLs before writing anything (tested in `server/test/secrets.test.ts`). The code is in [`server/`](server/) if you
@@ -111,7 +111,7 @@ What holders see on the token's desk:
 - Each open proposal in plain words ("Move 50,000,000 TDD to 7xKX…9fQa"), how many approvals it has, and its countdown.
 - For a move, what selling that amount at once would cost, from live Jupiter quotes.
 - Changes to the vault's own rules (members, approvals, notice), including ones made in Squads' own app. Anything the
-  app can't read is shown as "Something Token Desk can't read: check it on Squads before it runs", never as
+  app can't read is shown as "Do something Token Desk can't read: check it on Squads before it runs", never as
   harmless.
 - A warning when a vault is weak: one approval, no notice, or a single key that can change the rules on its own.
   Vaults made in Token Desk have no such key: their rules change only through the same approvals and notice.
@@ -178,7 +178,7 @@ Token badge on the Wallet tab are still there.
 
 | What                                  | How                                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server logic                          | 95 unit tests (`npm test` in `server/`): pools, quote-side tokens, spam pools, flow, volume evidence, depth, lock decoding and schedules, vault input checks and proposal decoding, top holders, every route's input checks, the RPC proxy, the price chart, assetlinks, the devnet-only test tokens, log redaction |
+| Server logic                          | 111 unit tests (`npm test` in `server/`): pools, quote-side tokens, spam pools, flow, volume evidence, depth, lock decoding and schedules, vault input checks and proposal decoding, top holders, every route's input checks, the RPC proxy, the price chart, assetlinks, the devnet-only test tokens, log redaction |
 | The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                                                   |
 | The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice                                  |
 | Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                                                    |
