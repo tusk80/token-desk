@@ -1,13 +1,16 @@
 # Token Desk
 
-Token Desk is a phone desk for the team behind a small Solana token. In one place the team can see what its market is
-doing, act on it from its own wallet, and show holders what it can and can't do with its tokens.
+Token Desk is a phone desk for the team behind a small Solana token. The team signs in with its own wallet and acts
+from there, and every holder can see what the team can and can't do with its tokens.
 
-- **See the market:** a price and volume chart, its top 20 pools, which pools have drifted from the main price, what a $1K to $50K trade would cost,
-  who is buying and selling, and how much of the volume is real. Built on CoinGecko's on-chain data.
-- **Act on it:** buy back the token, burn it, give up the mint or freeze switch, all signed in the team's own wallet.
-- **Show holders:** a team vault that moves team tokens only after enough approvals and a public notice period, plus
-  the token's locks and top holders, for anyone to check.
+- **Act from the team's wallet:** buy back the token, burn it, give up the mint or freeze switch, all signed in the
+  team's own wallet.
+- **Show holders:** lock team tokens and the switches in a Squads vault. After that they move only with enough team
+  approvals and after a public notice, and every holder's desk shows the move with a countdown. The token's other locks
+  and its top holders are there too.
+- **See the market:** a price and volume chart, its top 20 pools, which pools have drifted from the main price, what a
+  $1K to $50K trade would cost, who is buying and selling, and how much of the volume is real. Built on CoinGecko's
+  on-chain data.
 
 Starred tokens are checked in the background, and the phone gets a notification when something changes. Holders can
 open any token and see the same desk the team sees.
@@ -23,14 +26,15 @@ Mobile template `expo-kit-wallet`. The first commit in this repository is the un
   (devnet, for trying vaults with free test tokens)
 
 <p>
-  <img src="docs/screenshots/1-desk.png" width="200" alt="A token's desk: market cap, holders, pools and what needs attention" />
-  <img src="docs/screenshots/2-trade-cost.png" width="200" alt="What a $1K, $10K and $50K trade would cost, from live Jupiter quotes" />
-  <img src="docs/screenshots/3-team-vault.png" width="200" alt="A team vault with a proposed move and its countdown" />
-  <img src="docs/screenshots/4-alert.png" width="200" alt="A background alert about a starred token" />
+  <img src="docs/screenshots/1-team.png" width="200" alt="Signed in as the team: it holds both switches, and Burn and Give up sit in the action bar" />
+  <img src="docs/screenshots/2-lock.png" width="200" alt="Locking 40% of the supply and both switches in a team vault with a public notice" />
+  <img src="docs/screenshots/3-team-vault.png" width="200" alt="The team vault on the desk: a proposed move of 5% of supply with its countdown" />
+  <img src="docs/screenshots/4-desk.png" width="200" alt="BONK's desk with its price chart, market cap, money in pools and holders" />
 </p>
 
-Taken from the release APK on an emulator with Fake Wallet: a token's desk, what a big trade would cost, a team vault on
-devnet with a move waiting out its notice, and a background alert.
+Taken from the release APK on an emulator with Fake Wallet: signed in as the team with its actions in the bottom bar,
+locking tokens and both switches in a vault, the vault on the desk with a move waiting out its notice (all on devnet),
+and BONK's desk with its price chart (mainnet).
 
 ## Keys and privacy
 
