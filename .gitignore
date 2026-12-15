@@ -32,6 +32,11 @@ yarn-error.*
 # local env files
 .env*.local
 .env
+.env.*
+!.env.example
+
+# Solana keypairs, wherever a script writes one
+*keypair*.json
 
 # typescript
 *.tsbuildinfo

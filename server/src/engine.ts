@@ -106,6 +106,16 @@ export interface Gaps {
 export const MIN_GAP_PCT = 1;
 const MIN_GAP_POOL_USD = 5_000;
 
+// Spam pools against fake tickers can claim billions (seen on USDC: 19 pools at $0.9B to $10B each, when CoinGecko puts
+// all of USDC's pools at $293M). A pool claiming over 2.5x the token's whole reserve, and over $1M, is left out: a
+// token's only pool counts both sides, so about 2x; real pools of busy tokens sit far under 1x; the floor keeps small
+// tokens out of it entirely.
+export function plausiblePools(pools: Pool[], totalReserveUsd: number | null): { pools: Pool[]; dropped: number } {
+  if (!totalReserveUsd || totalReserveUsd <= 0) return { pools, dropped: 0 };
+  const kept = pools.filter((p) => (p.liquidityUsd ?? 0) <= Math.max(2.5 * totalReserveUsd, 1_000_000));
+  return { pools: kept, dropped: pools.length - kept.length };
+}
+
 // Only pools with real money that traded in the last hour are compared: a quiet pool's price is
 // just its last trade, and a $50 pool's price means nothing. The deepest pool is the reference.
 export function priceGaps(pools: Pool[]): Gaps {
@@ -184,7 +194,9 @@ export interface WashEvidence {
   // holds the coin. Per pool, because buying in one pool and selling in another is arbitrage.
   roundTrippers: (WalletFlow & { pool: string; netPct: number })[];
   roundTripUsd: number; // their buys + sells in that pool
+  roundTripWallets: number; // all of them; the list above keeps the top 5
   sameBlockWallets: { wallet: string; blocks: number }[]; // both ways in one pool in one block: a bot
+  sameBlockCount: number; // all of them; the list above keeps the top 5
   // Bought in one pool and sold in another: bots keeping the pools' prices in line. Real trades.
   arbitrage: { wallets: number; usd: number };
   anomalous: { trades: number; usd: number }; // trades CoinGecko itself marks as anomalous
@@ -274,7 +286,9 @@ function washEvidence(trades: Trade[], totalUsd: number): WashEvidence {
   return {
     roundTrippers: roundTrippers.slice(0, 5),
     roundTripUsd: roundTrippers.reduce((s, w) => s + w.boughtUsd + w.soldUsd, 0),
+    roundTripWallets: washers.size,
     sameBlockWallets: [...blocks].map(([wallet, n]) => ({ wallet, blocks: n })).sort((a, b) => b.blocks - a.blocks).slice(0, 5),
+    sameBlockCount: blocks.size,
     arbitrage: { wallets: arbs.length, usd: arbs.reduce((s, [, p]) => s + p.usd, 0) },
     anomalous: { trades: anomalous.length, usd: anomalous.reduce((s, t) => s + t.usd, 0) },
     totalUsd,

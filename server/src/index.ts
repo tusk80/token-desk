@@ -10,7 +10,7 @@
 import * as multisig from "@sqds/multisig";
 import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { Buffer } from "buffer";
-import { DEPTH_REF_USD, DEPTH_SIZES_USD, depthCost, normalizeHolders, normalizePools, normalizeTrades, priceGaps, walletFlow, type DepthPoint, type RawPool, type RawTrade } from "./engine";
+import { DEPTH_REF_USD, DEPTH_SIZES_USD, depthCost, normalizeHolders, normalizePools, normalizeTrades, plausiblePools, priceGaps, walletFlow, type DepthPoint, type RawPool, type RawTrade } from "./engine";
 import {
   InputError,
   buildExecute,
@@ -116,7 +116,7 @@ export function keyedRpc(env: Env): string | null {
 // Secrets never reach a log line: error messages can quote a URL that holds a key.
 export function redact(env: Env, message: string): string {
   let out = message;
-  for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY, env.JUP_API_KEY]) if (secret && secret.length >= 8) out = out.split(secret.trim()).join("<secret>");
+  for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY, env.JUP_API_KEY, env.DEVNET_FAUCET_KEY]) if (secret && secret.length >= 8) out = out.split(secret.trim()).join("<secret>");
   return out.replace(/https?:\/\/\S+/g, "<url>").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
 }
 
@@ -227,10 +227,12 @@ async function desk(env: Env, mint: string, fresh = false) {
     if (notFound && chainR.status === "fulfilled") throw new InputError(`That address isn’t a token on ${onDevnet(env) ? "devnet" : "mainnet"}. Check it’s the token’s mint address, not a wallet or a pool, and the network in Settings.`);
     throw new UpstreamError(notFound ? 404 : 502, "no source answered");
   }
-  const pools = poolsR.status === "fulfilled" ? normalizePools(poolsR.value.data, mint) : null;
+  const plausible = poolsR.status === "fulfilled" ? plausiblePools(normalizePools(poolsR.value.data, mint), num(token?.total_reserve_in_usd)) : null;
+  const pools = plausible?.pools ?? null;
   const own = !info && !token && chain?.program === "spl-token" ? await metaplexName(env, mint).catch(() => null) : null;
   const notChecked: string[] = [];
   if (!pools) notChecked.push("its trading pools");
+  if (plausible?.dropped) notChecked.push(`${plausible.dropped} pool${plausible.dropped > 1 ? "s" : ""} claiming more money than the token has in all its pools (left out)`);
   if (!chain) notChecked.push("the mint's switches on chain");
   if (!info) notChecked.push("holders and creator");
   else if (!info.holders?.distribution_percentage) notChecked.push("holder concentration (CoinGecko has none yet)");
@@ -246,6 +248,7 @@ async function desk(env: Env, mint: string, fresh = false) {
       coingeckoId: info?.coingecko_coin_id ?? null,
       priceUsd: num(token?.price_usd),
       marketCapUsd: num(token?.market_cap_usd) ?? num(token?.fdv_usd),
+      marketCapIsFdv: num(token?.market_cap_usd) == null && num(token?.fdv_usd) != null,
       liquidityUsd: num(token?.total_reserve_in_usd),
       volume24hUsd: num(token?.volume_usd?.h24),
       holders: info ? { count: num(info.holders?.count), top10Pct: num(info.holders?.distribution_percentage?.top_10) } : null,
@@ -626,10 +629,17 @@ const ASSET_LINKS = [
 // devnet copy pays for it with a throwaway devnet key; the mainnet server has no key and no such endpoint.
 // shortcut: no per-wallet limit; each try costs the key about 0.03 devnet SOL. Add one if the key runs dry.
 const TRY_SOL = 20_000_000; // lamports the wallet gets for fees: a lock, a proposal and a run cost about 3.4M
+// shortcut: per-isolate memory, so a busy Worker with many isolates lets more through; use a rate-limit binding if abused.
+const tries = new Map<string, number[]>();
+const TRIES_PER_HOUR = 3;
 async function tryToken(req: Request, env: Env): Promise<Response> {
   if (!onDevnet(env) || !env.DEVNET_FAUCET_KEY) return json({ error: "Not found" }, 404);
   const body: any = await req.json().catch(() => null);
   if (!isAddress(body?.wallet)) return json({ error: "Give your wallet address." }, 400);
+  const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+  const recent = (tries.get(ip) ?? []).filter((t) => Date.now() - t < 3_600_000);
+  if (recent.length >= TRIES_PER_HOUR) return json({ error: "That's 3 test tokens this hour from your network. Use one you made, or try again later." }, 429);
+  tries.set(ip, [...recent, Date.now()]);
   try {
     const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(env.DEVNET_FAUCET_KEY)));
     const owner = new PublicKey(body.wallet);
@@ -666,7 +676,11 @@ async function tryToken(req: Request, env: Env): Promise<Response> {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname === "/rpc" && req.method === "POST") return rpcProxy(req, env);
+    if (url.pathname === "/rpc" && req.method === "POST")
+      return rpcProxy(req, env).catch((e) => {
+        console.log("rpc error", redact(env, (e as Error).message));
+        return json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "The Solana node didn't answer. Try again." } }, 502);
+      });
     if (url.pathname === "/api/try" && req.method === "POST") return tryToken(req, env);
     // Exactly "application/json": the wallets' verifier rejects any charset suffix.
     if (url.pathname === "/.well-known/assetlinks.json")

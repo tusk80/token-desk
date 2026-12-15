@@ -11,3 +11,7 @@ CG_PLAN=demo
 # Optional, free at portal.jup.ag. Set, the server uses Jupiter's main API; unset, the keyless lite API, whose rate
 # limit Jupiter keeps lowering, so trade costs and buybacks fail more often when it's busy.
 # JUP_API_KEY=
+
+# The scripts in server/scripts (not the Worker) also read, from the shell environment:
+# DEVNET_RPC_URL  a devnet RPC to use instead of api.devnet.solana.com
+# API_URL         the devnet server vault-devnet.ts drives (default: the deployed devnet copy)

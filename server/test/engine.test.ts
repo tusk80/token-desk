@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { depthCost, normalizeHolders, normalizePools, normalizeTrades, priceGaps, walletFlow, type Pool, type Trade } from "../src/engine";
+import { depthCost, normalizeHolders, normalizePools, normalizeTrades, plausiblePools, priceGaps, walletFlow, type Pool, type Trade } from "../src/engine";
 import jupPools from "./fixtures/jup-pools.json";
 import bonkTrades from "./fixtures/bonk-sol-trades.json";
 
@@ -52,6 +52,25 @@ describe("priceGaps", () => {
   });
 });
 
+describe("plausiblePools", () => {
+  it("leaves out pools claiming more than 2.5x the token's whole reserve, so they can't become the main pool", () => {
+    // Real USDC numbers from 15 Dec: $293M in all pools, spam pools at $872M and $9.98B, the real SOL/USDC at $13.8M.
+    const { pools, dropped } = plausiblePools([pool("fake", 1, 9_980_000_000), pool("MONERO", 1, 872_000_000), pool("SOL", 1, 13_800_000)], 293_000_000);
+    expect(pools.map((p) => p.name)).toEqual(["SOL"]);
+    expect(dropped).toBe(2);
+    expect(priceGaps(pools).reference?.name).toBe("SOL");
+  });
+
+  it("keeps a token's only pool, which counts both sides at about 2x", () => {
+    expect(plausiblePools([pool("only", 1, 3_000_000)], 1_500_000).dropped).toBe(0);
+  });
+
+  it("keeps a small token's lopsided pool and changes nothing without a reserve figure", () => {
+    expect(plausiblePools([pool("lopsided", 1, 600_000)], 20_000).dropped).toBe(0);
+    expect(plausiblePools([pool("any", 1, 9e9)], null).dropped).toBe(0);
+  });
+});
+
 describe("walletFlow (real BONK trades)", () => {
   const trades = normalizeTrades(bonkTrades.data as any, BONK, "bonk-sol");
   const f = walletFlow(trades);
@@ -87,6 +106,8 @@ describe("wash evidence", () => {
     ]);
     expect(f.washEvidence.roundTrippers.map((w) => w.wallet)).toEqual(["washer", "bot"]);
     expect(f.washEvidence.sameBlockWallets).toEqual([{ wallet: "bot", blocks: 1 }]);
+    expect(f.washEvidence.roundTripWallets).toBe(2);
+    expect(f.washEvidence.sameBlockCount).toBe(1);
     expect(f.topBuyers[0].wallet).toBe("holder");
   });
 
