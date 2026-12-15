@@ -52,7 +52,7 @@ export function DeskFeatureHome() {
     <ShellUiPage ref={page}>
       <View className="gap-2">
         <Text className={`text-3xl font-semibold ${INK}`}>
-          {list.length ? 'Your tokens' : 'Your token’s market, every morning'}
+          {list.length ? 'Your tokens' : 'Run your token in the open'}
         </Text>
         {/* Said up front: the first question a team asks is whether this app touches their keys. */}
         <View className="flex-row items-start gap-2">
@@ -80,11 +80,12 @@ export function DeskFeatureHome() {
         </View>
       )}
 
-      <DeskAlertsCard />
+      {/* The team flow first: it's what Token Desk is for, and the one judges can run end to end. */}
+      <TryVault onOpen={open} />
 
       <OpenToken onFocus={reveal} onOpen={open} />
 
-      <TryVault onOpen={open} />
+      <DeskAlertsCard />
 
       {/* Real tokens live on mainnet; on devnet they'd only say "not a token". */}
       {cluster.id === 'solana:devnet' ? null : (
@@ -190,8 +191,8 @@ function OpenToken({ onFocus, onOpen }: { onFocus: () => void; onOpen: (mint: st
     <View className="gap-2">
       <Label>Open a token</Label>
       <Text className={`text-sm leading-5 ${SUB}`}>
-        Every pool, who is buying and selling, what a big sale would cost, and how much of the volume is real. For the
-        team behind a Solana token.
+        Sign in as its team to buy back, burn, give up a switch or lock tokens in a vault. Anyone can see its price, its
+        top 20 pools, who is buying and selling, and what a big sale would cost.
       </Text>
       <View className="flex-row items-center gap-2">
         <View className="flex-1">
@@ -256,8 +257,8 @@ function TryVault({ onOpen }: { onOpen: (mint: string) => void }) {
     <View className={`gap-3 p-4 ${SURFACE}`}>
       <Text className={`text-base font-semibold ${INK}`}>Try the team vault</Text>
       <Text className={`text-sm leading-5 ${SUB}`}>
-        Get a free test token on devnet that your wallet controls. Lock it in a team vault, propose a move, and run it
-        after the notice. Devnet tokens have no value.
+        Get a free test token on devnet that your wallet controls, then sign in as its team: lock it in a vault, propose
+        a move, and run it after the notice. Devnet tokens have no value.
       </Text>
       {cluster.id === 'solana:devnet' ? (
         <Button isDisabled={busy} onPress={make}>
