@@ -34,12 +34,8 @@ export function createSignInPayload({
     nonce: session.nonce,
     notBefore: issuedAt,
     requestId: session.requestId,
-    resources: [createAppResource('/settings'), createAppResource('/tools'), createAppResource('/wallet')].sort(),
     statement,
     uri,
     version: '1',
   }
-}
-function createAppResource(path: string) {
-  return `${APP_URI.replace(/\/$/, '')}${path}`
 }

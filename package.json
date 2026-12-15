@@ -19,14 +19,15 @@
   "description": "A phone desk for the team behind a small Solana token: CoinGecko market data, alerts and a Squads team vault.",
   "usecase": "Mobile",
   "keywords": [
+    "coingecko",
     "expo",
+    "jupiter",
     "mobile-wallet-adapter",
     "react-native",
-    "solana-kit",
-    "tailwind",
-    "uniwind",
-    "wallet",
-    "wallet-ui"
+    "seeker",
+    "solana",
+    "solana-mobile",
+    "squads"
   ],
   "main": "./index.js",
   "version": "1.0.2",

@@ -17,7 +17,6 @@ import { ellipsify } from '@/features/wallet/util/ellipsify'
 import { formatError } from '@/features/wallet/util/format-error'
 
 type WalletActivityGroup = {
-  dateKey: string
   title: string
   transactions: WalletActivityTransaction[]
 }
@@ -51,27 +50,19 @@ function formatTime(blockTime: WalletActivityTransaction['blockTime']) {
   return timeFormatter.format(new Date(Number(blockTime) * 1000))
 }
 
-function getDateKey(blockTime: WalletActivityTransaction['blockTime']) {
-  if (blockTime === null) {
-    return 'unknown'
-  }
-
-  return new Date(Number(blockTime) * 1000).toISOString().slice(0, 10)
-}
-
+// Grouped by the local date shown as the title, so a group never mixes two local days.
 function groupTransactionsByDate(transactions: readonly WalletActivityTransaction[]) {
   return transactions.reduce<WalletActivityGroup[]>((groups, transaction) => {
-    const dateKey = getDateKey(transaction.blockTime)
+    const title = formatDate(transaction.blockTime)
     const lastGroup = groups[groups.length - 1]
 
-    if (lastGroup?.dateKey === dateKey) {
+    if (lastGroup?.title === title) {
       lastGroup.transactions.push(transaction)
       return groups
     }
 
     groups.push({
-      dateKey,
-      title: formatDate(transaction.blockTime),
+      title,
       transactions: [transaction],
     })
     return groups
@@ -131,7 +122,7 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
                 accessibilityLabel="Refresh activity"
                 isDisabled={activity.isFetching}
                 isIconOnly
-                size="sm"
+                size="md"
                 variant="ghost"
                 onPress={() => void activity.refetch()}
               >
@@ -160,7 +151,7 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
             <Text className="text-sm text-neutral-500 dark:text-neutral-400">Last known activity; refresh failed</Text>
           ) : null}
           {groups.map((group) => (
-            <View className="gap-3" key={group.dateKey}>
+            <View className="gap-3" key={group.title}>
               <Text className="text-sm font-semibold uppercase text-neutral-500 dark:text-neutral-400">
                 {group.title}
               </Text>

@@ -39,6 +39,8 @@ export function WalletFeatureBalance({ account }: { account: Account }) {
             <Card.Title className="flex-1 text-xl font-bold">Balance</Card.Title>
             <Pressable
               accessibilityLabel="Refresh balance"
+              accessibilityRole="button"
+              className="h-11 w-11 items-center justify-center rounded-full"
               disabled={balance.isFetching}
               onPress={() => void balance.refetch()}
             >

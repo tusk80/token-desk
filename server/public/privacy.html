@@ -16,7 +16,7 @@
 </head>
 <body>
 <h1>Token Desk privacy</h1>
-<p class="sub">Last updated 12 December 2026</p>
+<p class="sub">Last updated 15 December 2026</p>
 
 <p>Token Desk has no accounts, no sign-up, no analytics and no ads. Your keys stay in your wallet app, and you approve
 every transaction there.</p>
@@ -32,7 +32,8 @@ every transaction there.</p>
 
 <h2>What our server sees</h2>
 <p>The app gets its data from one server, <code>token-desk.tester80.workers.dev</code> (and a copy for the devnet test
-network). Token pictures are the one exception, see below. To answer the app, the server receives:</p>
+network). Token pictures and two checks on the Wallet tab are the exceptions, see below. To answer the app, the server
+receives:</p>
 <ul>
   <li>the address of each token you open or star;</li>
   <li>your public wallet address when you ask about it: your balance, a team vault you're in, a buyback or vault
@@ -47,6 +48,10 @@ with keys removed, which can include a token address.</p>
   <li>Cloudflare runs the server and, like any host, handles your IP address.</li>
   <li>Token pictures load straight from the image host CoinGecko names for each token, which sees your IP address and
     which picture was asked for.</li>
+  <li>When the Wallet tab shows a connected wallet, the app asks Solana's public mainnet server,
+    <code>api.mainnet-beta.solana.com</code>, for the wallet's .skr name and whether it holds a Seeker Genesis Token.
+    It does this on any network setting. That server sees your IP address, your public wallet address, addresses
+    derived from it, and the Token-2022 tokens it holds.</li>
   <li>The server asks CoinGecko, Solana data providers and Jupiter (for buybacks) for data on the app's behalf. It sends
     them only what the request needs, such as a token or wallet address, and passes on nothing else from your
     phone.</li>

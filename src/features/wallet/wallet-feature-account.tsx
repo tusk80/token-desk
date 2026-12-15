@@ -52,7 +52,7 @@ export function WalletFeatureAccount({ account, disconnect }: { account: Account
         <Pressable
           accessibilityLabel="Disconnect wallet"
           accessibilityRole="button"
-          className="items-center justify-center rounded-full"
+          className="h-11 w-11 items-center justify-center rounded-full"
           disabled={isDisconnecting}
           onPress={() => void handleDisconnect()}
         >
