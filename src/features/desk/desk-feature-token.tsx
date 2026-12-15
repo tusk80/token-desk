@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import type { UseQueryResult } from '@tanstack/react-query'
+import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { Button } from 'heroui-native/button'
 import { Tabs } from 'heroui-native/tabs'
@@ -9,11 +9,13 @@ import { BackHandler, Linking, Pressable, RefreshControl, ScrollView, Text, View
 import {
   solscanQuery,
   busiestPools,
+  useChart,
   useDepth,
   useDesk,
   useFlow,
   useLocks,
   useVault,
+  type ChartRange,
   type Desk,
   type DepthResult,
   type FlowResult,
@@ -23,7 +25,7 @@ import {
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
 import { vaultFindings } from '@/features/desk/ui/vault-format'
 import { DeskFeatureTeam, TeamActionBar, useTeam } from '@/features/desk/desk-feature-team'
-import { HoldersCard, LocksCard, useNowSec, VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
+import { Chip, HoldersCard, LocksCard, useNowSec, VaultCard, VaultTeam } from '@/features/desk/desk-feature-vault'
 import {
   CoinGeckoLink,
   FindingRow,
@@ -56,6 +58,7 @@ import {
   GapChart,
   gapPct,
   mix,
+  PriceChart,
   Ring,
   ShareBar,
   SplitBar,
@@ -148,11 +151,19 @@ function Loaded({
   // Signed in, the team's own wallet joins the vault search, so a team finds its vault before anyone names it.
   const vault = useVault(desk.token.mint, team.active ? team.signedIn : null, { poll: true })
   const locks = useLocks(desk.token.mint)
+  const client = useQueryClient()
   const [segment, setSegment] = useState<Segment>('overview')
   const refresh = (
     <RefreshControl
       colors={[tintColor]}
-      onRefresh={() => void Promise.all([refetch(), vault.refetch(), locks.refetch()])}
+      onRefresh={() =>
+        void Promise.all([
+          refetch(),
+          vault.refetch(),
+          locks.refetch(),
+          client.refetchQueries({ queryKey: ['chart', desk.token.mint], type: 'active' }),
+        ])
+      }
       progressBackgroundColor={isDark ? '#262626' : '#FFFFFF'}
       refreshing={refreshing || vault.isRefetching}
     />
@@ -318,6 +329,7 @@ function Overview({
   return (
     <>
       <KeyStats desk={desk} />
+      <PriceCard desk={desk} />
       <Panel title={attention.length ? `Needs attention · ${attention.length}` : 'Needs attention'}>
         {attention.map(row)}
         {!attention.length && !loading ? (
@@ -332,6 +344,76 @@ function Overview({
       {unknown.length ? <Panel title="Couldn’t check">{unknown.map(row)}</Panel> : null}
       {fine.length ? <Panel title="Checked">{fine.map(row)}</Panel> : null}
     </>
+  )
+}
+
+const RANGES: [ChartRange, string][] = [
+  ['1d', '24 h'],
+  ['7d', '7 days'],
+  ['30d', '30 days'],
+]
+
+// The main pool is the one the price gaps are measured against; without one, the deepest.
+function mainPool(desk: Desk) {
+  const pools = desk.pools ?? []
+  return (
+    pools.find((p) => p.address === desk.gaps?.reference?.address) ??
+    [...pools].sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
+  )
+}
+
+function PriceCard({ desk }: { desk: Desk }) {
+  const k = useChartColors()
+  const [range, setRange] = useState<ChartRange>('7d')
+  const pool = mainPool(desk)
+  const chart = useChart(desk.token.mint, pool?.address, range)
+  const points = chart.data?.points ?? []
+  const first = points[0]
+  const last = points[points.length - 1]
+  const change = first && last && first.close > 0 ? ((last.close - first.close) / first.close) * 100 : 0
+  const high = Math.max(...points.map((p) => p.high))
+  const low = Math.min(...points.map((p) => p.low))
+  const traded = points.reduce((s, p) => s + p.volume, 0)
+  // A quiet pool may not have traded the whole range: say how long the line really covers.
+  const over = first && last ? span(new Date(first.t * 1000).toISOString(), new Date(last.t * 1000).toISOString()) : ''
+  return (
+    <Panel title="Price">
+      <View accessibilityRole="radiogroup" className="flex-row gap-2">
+        {RANGES.map(([value, label]) => (
+          <Chip key={value} label={label} on={range === value} onPress={() => setRange(value)} />
+        ))}
+      </View>
+      {!pool ? (
+        <Muted>No pool to chart.</Muted>
+      ) : chart.isPending ? (
+        <Loading />
+      ) : chart.isError ? (
+        <Muted>{`Couldn’t load the chart: ${chart.error.message}`}</Muted>
+      ) : chart.data.note ? (
+        <Muted>{chart.data.note}</Muted>
+      ) : points.length < 2 ? (
+        <Muted>{`No trades in the main pool in the last ${RANGES.find(([v]) => v === range)![1]}.`}</Muted>
+      ) : (
+        <>
+          <View className="flex-row items-baseline gap-2">
+            <Text className={`text-2xl font-semibold ${INK}`}>{price(last.close)}</Text>
+            <Text className="text-sm font-semibold" style={{ color: change >= 0 ? k.buy : k.sell }}>
+              {`${gapPct(change)} over ${over}`}
+            </Text>
+          </View>
+          <Chart
+            label={`Price over ${over}: from ${price(first.close)} to ${price(last.close)}, ${gapPct(change)}. High ${price(high)}, low ${price(low)}. ${usd(traded)} traded in the main pool.`}
+          >
+            <PriceChart points={points} up={change >= 0} />
+          </Chart>
+          <View className="flex-row justify-between">
+            <Text className={`text-xs ${SUB}`}>{`High ${price(high)} · Low ${price(low)}`}</Text>
+            <Text className={`text-xs ${SUB}`}>{`${usd(traded)} traded`}</Text>
+          </View>
+          <Muted>{`${pool.name} on ${pool.dex}, the main pool. Price and volume from CoinGecko.`}</Muted>
+        </>
+      )}
+    </Panel>
   )
 }
 
@@ -370,8 +452,7 @@ function PoolMoney({ desk }: { desk: Desk }) {
   const shown = sorted.slice(0, MAX_POOLS)
   const restUsd = sorted.slice(MAX_POOLS).reduce((s, p) => s + (p.liquidityUsd ?? 0), 0)
   const total = money.usd ?? 0
-  // The main pool is the one the price gaps are measured against; without one, the deepest.
-  const main = sorted.find((p) => p.address === desk.gaps?.reference?.address) ?? sorted[0]
+  const main = mainPool(desk)
   // One shade per pool, dark to light by size, so each row matches its slice; smaller pools get the faintest.
   const color = (address: string, i: number) =>
     address === main?.address ? k.accent : mix(k.grey[0], k.line, shown.length > 1 ? i / shown.length : 0)

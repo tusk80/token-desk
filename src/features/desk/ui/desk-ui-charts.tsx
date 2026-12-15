@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg'
 import { useUniwind } from 'uniwind'
 
-import type { DepthPoint } from '@/features/desk/data-access/desk-api'
+import type { ChartPoint, DepthPoint } from '@/features/desk/data-access/desk-api'
 import { pct, usd } from '@/features/desk/ui/format'
 
 // Hairline marks on a calm neutral base. Two accents (blue = the main thing, amber = look here),
@@ -384,5 +384,58 @@ export function StackBar({ parts }: { parts: Slice[] }) {
         <Rect fill={p.color} height={14} key={i} width={`${(p.value / total) * 100}%`} x={`${(x[i] / total) * 100}%`} />
       ))}
     </Svg>
+  )
+}
+
+// --- Price: closes as a line over the start price, volume as bars underneath ---
+
+const PRICE_H = 140
+const VOL_H = 32
+const PAD = 6
+
+export function PriceChart({ points, up }: { points: ChartPoint[]; up: boolean }) {
+  const k = useChartColors()
+  // Path data needs pixels, not percentages, so the line waits for the card's width.
+  const [w, setW] = useState(0)
+  const closes = points.map((p) => p.close)
+  const lo = Math.min(...closes)
+  const hi = Math.max(...closes)
+  const t0 = points[0]?.t ?? 0
+  const t1 = points[points.length - 1]?.t ?? 0
+  const maxVol = Math.max(0, ...points.map((p) => p.volume)) || 1
+  const x = (t: number) => (t1 > t0 ? ((t - t0) / (t1 - t0)) * w : w / 2)
+  // A flat price sits mid-height instead of on the floor.
+  const y = (v: number) => (hi > lo ? PAD + (1 - (v - lo) / (hi - lo)) * (PRICE_H - 2 * PAD) : PRICE_H / 2)
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.close).toFixed(1)}`).join('')
+  const bar = Math.max(1, w / points.length - 1)
+  return (
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: PRICE_H + VOL_H + PAD }}>
+      {w > 0 ? (
+        <Svg height={PRICE_H + VOL_H + PAD} width={w}>
+          <Line
+            stroke={k.line}
+            strokeDasharray="2 4"
+            strokeWidth={1}
+            x1={0}
+            x2={w}
+            y1={y(closes[0])}
+            y2={y(closes[0])}
+          />
+          <Path d={d} fill="none" stroke={up ? k.buy : k.sell} strokeLinejoin="round" strokeWidth={2} />
+          {points.map((p) =>
+            p.volume > 0 ? (
+              <Rect
+                fill={k.grey[1]}
+                height={Math.max(1, (p.volume / maxVol) * VOL_H)}
+                key={p.t}
+                width={bar}
+                x={Math.max(0, x(p.t) - bar / 2)}
+                y={PRICE_H + PAD + VOL_H - Math.max(1, (p.volume / maxVol) * VOL_H)}
+              />
+            ) : null,
+          )}
+        </Svg>
+      ) : null}
+    </View>
   )
 }

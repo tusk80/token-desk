@@ -3,7 +3,7 @@
 Token Desk is a phone desk for the team behind a small Solana token. In one place the team can see what its market is
 doing, act on it from its own wallet, and show holders what it can and can't do with its tokens.
 
-- **See the market:** its top 20 pools, which pools have drifted from the main price, what a $1K to $50K trade would cost,
+- **See the market:** a price and volume chart, its top 20 pools, which pools have drifted from the main price, what a $1K to $50K trade would cost,
   who is buying and selling, and how much of the volume is real. Built on CoinGecko's on-chain data.
 - **Act on it:** buy back the token, burn it, give up the mint or freeze switch, all signed in the team's own wallet.
 - **Show holders:** a team vault that moves team tokens only after enough approvals and a public notice period, plus
@@ -61,6 +61,7 @@ want to read it or run your own copy.
 | Card                      | What you see                                                                                                                                                                                                                 | Source                                        |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | Overview                  | Price, market cap, money in pools, 24h volume, holders, share held by the top 10                                                                                                                                             | CoinGecko token data                          |
+| Price                     | The main pool's price and volume over 24 hours, 7 days or 30 days, with the change, high and low                                                                                                                             | CoinGecko pool OHLCV                          |
 | Team vault                | The vault, its rules, open proposals with countdowns and price impact, and recent ones that ran or were stopped                                                                                                              | Squads accounts on Solana, Jupiter quotes     |
 | Locks                     | Tokens held back on Streamflow and Jupiter Lock: how much, until when, and whether the maker can take them back early                                                                                                        | Lock accounts on Solana                       |
 | Top holders               | The 10 largest holders with CoinGecko's labels, the team's wallets and vault tagged, and how much the team holds outside a vault                                                                                             | CoinGecko top holders (Analyst plan)          |
@@ -119,13 +120,14 @@ wallets (switch holders and the creator CoinGecko records), with no list of vaul
 Apart from the depth table, the switches, the vault and the locks, every number on the desk comes from CoinGecko's
 on-chain API. The mainnet server uses the Analyst plan.
 
-| Endpoint                                             | Used for                                                                                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `/onchain/networks/solana/tokens/{mint}/info`        | Name, logo, holder count and top-10 share, and the creator CoinGecko records (`developer_address`), used to find the team |
-| `/onchain/networks/solana/tokens/{mint}`             | Price, market cap, total liquidity and 24h volume. The price also sizes the depth quotes and the vault's price impact.    |
-| `/onchain/networks/solana/tokens/{mint}/pools`       | The token's top 20 pools: liquidity, volume, buys and sells, and each pool's price for the gap check                      |
-| `/onchain/networks/solana/pools/{pool}/trades`       | Trades with the wallet behind each one (and `is_anomalous`), for the flow and volume cards                                |
-| `/onchain/networks/solana/tokens/{mint}/top_holders` | The 20 largest holders with labels and share of supply, for the Top holders card (Analyst plan)                           |
+| Endpoint                                                  | Used for                                                                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `/onchain/networks/solana/tokens/{mint}/info`             | Name, logo, holder count and top-10 share, and the creator CoinGecko records (`developer_address`), used to find the team |
+| `/onchain/networks/solana/tokens/{mint}`                  | Price, market cap, total liquidity and 24h volume. The price also sizes the depth quotes and the vault's price impact.    |
+| `/onchain/networks/solana/tokens/{mint}/pools`            | The token's top 20 pools: liquidity, volume, buys and sells, and each pool's price for the gap check                      |
+| `/onchain/networks/solana/pools/{pool}/trades`            | Trades with the wallet behind each one (and `is_anomalous`), for the flow and volume cards                                |
+| `/onchain/networks/solana/tokens/{mint}/top_holders`      | The 20 largest holders with labels and share of supply, for the Top holders card (Analyst plan)                           |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` | The Price card: the main pool's candles in USD for 24 hours, 7 days or 30 days, priced on the token's side of the pair    |
 
 Three details affect whether the numbers are right. Tests for them are in `server/test/`.
 
@@ -164,15 +166,16 @@ template's `.skr` domain and Seeker Genesis Token badge on the Wallet tab are st
 
 ## How it was tested
 
-| What                                  | How                                                                                                                                                                                                                                                                                |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server logic                          | 51 unit tests (`npm test` in `server/`): pools, quote-side tokens, flow, volume evidence, lock decoding, vault input checks, top holders, log redaction                                                                                                                            |
-| The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                  |
-| The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice |
-| Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                   |
-| Wallet flow with Fake Wallet          | Solana Mobile's Fake Wallet, the wallet judges may use, on the Android emulator against devnet: connect, sign in as the team, lock, propose, and run after the notice                                                                                                              |
-| Market cards and team mode on a phone | An Android phone with Phantom on mainnet: the desk, signing in, a buyback, a burn, and alerts                                                                                                                                                                                      |
-| Top holders                           | Live mainnet server with the Analyst key: for JUP, BONK and BERN the top-10 share from the list matches CoinGecko's own figure                                                                                                                                                     |
+| What                                  | How                                                                                                                                                                                                                                                                                 |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server logic                          | 51 unit tests (`npm test` in `server/`): pools, quote-side tokens, flow, volume evidence, lock decoding, vault input checks, top holders, log redaction                                                                                                                             |
+| The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                   |
+| The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice  |
+| Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                    |
+| Wallet flow with Fake Wallet          | Solana Mobile's Fake Wallet, the wallet judges may use, on the Android emulator against devnet: connect, sign in as the team, lock, propose, and run after the notice                                                                                                               |
+| Market cards and team mode on a phone | An Android phone with Phantom on mainnet: the desk, signing in, a buyback, a burn, and alerts                                                                                                                                                                                       |
+| Top holders                           | Live mainnet server with the Analyst key: for JUP, BONK and BERN the top-10 share from the list matches CoinGecko's own figure                                                                                                                                                      |
+| Price chart                           | The server against CoinGecko: the 24-hour volume from BONK's candles matched the pool's own 24-hour figure, and asking for SOL's side of the Bonk/SOL pool returned SOL's price, not BONK's. On the Android emulator: BONK in all three ranges and BERN, a quiet token, over 7 days |
 
 ## Architecture
 
@@ -187,7 +190,7 @@ Android app (Expo, official template)  ──>  Token Desk API (Cloudflare Worke
 - `server/src/engine.ts`: pure functions for pools, price gaps, wallet flow, volume evidence, depth and top holders.
 - `server/src/vault.ts`: building Squads transactions and reading vaults and proposals into plain words.
 - `server/src/locks.ts`: decoding Streamflow and Jupiter Lock accounts.
-- `server/src/index.ts`: `/api/desk`, `/api/vault`, `/api/locks`, `/api/flow`, `/api/depth`, `/api/buyback`, the
+- `server/src/index.ts`: `/api/desk`, `/api/chart`, `/api/vault`, `/api/locks`, `/api/flow`, `/api/depth`, `/api/buyback`, the
   read-only `/rpc` proxy, `/api/try` (devnet copy only) for free test tokens, and `/.well-known/assetlinks.json`, which
   lets wallets check that the app asking them to sign is really Token Desk.
 - `server/public/`: the icon wallets show when the app asks to connect, and the
@@ -243,6 +246,13 @@ Fake Wallet then reports it couldn't send it. Tapping the action again builds a 
 devnet; switch back in Settings to see them.
 
 `server/scripts/demo-token.ts` makes the same test token from the command line, for testing with several wallets.
+
+## What's next
+
+Not in this version:
+
+- Claiming creator fees from pump.fun, Meteora and Raydium launch pools.
+- Adding to the main pool from the team wallet, and locking or burning its LP tokens.
 
 ## License
 

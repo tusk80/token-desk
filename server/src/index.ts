@@ -2,6 +2,7 @@
 //   GET /api/desk?mint=           token, authorities, every pool, price gaps
 //   GET /api/flow?mint=&pools=a,b  wallet flow and wash evidence from recent trades (max 3 pools)
 //   GET /api/depth?mint=          what selling/buying $1K/$10K/$50K really costs (Jupiter quotes)
+//   GET /api/chart?mint=&pool=&range=  the token's price and volume in one pool over 1d, 7d or 30d
 //   GET /api/vault?mint=&wallet=  the team's vault: what it holds, its rules, pending moves (Squads v4)
 //   GET /api/locks?mint=          Streamflow and Jupiter Lock locks and vesting: how much is held back, until when
 //   POST /api/vault/{lock,propose,vote,execute}?mint=   unsigned vault transactions for the phone to sign
@@ -266,6 +267,25 @@ async function flow(env: Env, mint: string, pools: string[]) {
   const failed = pools.filter((_, i) => results[i].status === "rejected");
   if (failed.length === pools.length) throw new UpstreamError(502, "no trades answered");
   return { ...walletFlow(trades), failedPools: failed, at: new Date().toISOString() };
+}
+
+// One candle per 15 min, 1 h or 4 h: about a hundred and fifty points, enough for a phone-wide line.
+const CHART_RANGES = { "1d": "minute?aggregate=15&limit=96", "7d": "hour?aggregate=1&limit=168", "30d": "hour?aggregate=4&limit=180" };
+type ChartRange = keyof typeof CHART_RANGES;
+const isChartRange = (s: string | null): s is ChartRange => !!s && Object.hasOwn(CHART_RANGES, s);
+
+async function chart(env: Env, mint: string, pool: string, range: ChartRange) {
+  if (onDevnet(env)) return { points: [], note: "Devnet has no market, so there's no price chart." };
+  // token= picks our token's side of the pool, so a token quoted against SOL isn't charted as SOL's price.
+  const raw = await cg<{ data: { attributes: { ohlcv_list: number[][] } } }>(
+    env,
+    `/onchain/networks/solana/pools/${pool}/ohlcv/${CHART_RANGES[range]}&token=${mint}&currency=usd&include_empty_intervals=true`,
+  );
+  const points = (raw.data?.attributes?.ohlcv_list ?? [])
+    .filter((c) => c.length >= 6 && c.every(Number.isFinite))
+    .map(([t, , high, low, close, volume]) => ({ t, high, low, close, volume }))
+    .sort((a, b) => a.t - b.t);
+  return { points, at: new Date().toISOString() };
 }
 
 type Quote = { out: string } | { status: "no route" | "failed" };
@@ -661,6 +681,12 @@ export default {
         return json(await flow(env, mint, pools));
       }
       if (url.pathname === "/api/depth") return json(await depth(env, mint));
+      if (url.pathname === "/api/chart") {
+        const pool = url.searchParams.get("pool");
+        const range = url.searchParams.get("range");
+        if (!isAddress(pool) || !isChartRange(range)) return json({ error: "Give a pool address and a range of 1d, 7d or 30d." }, 400);
+        return json(await chart(env, mint, pool, range));
+      }
       if (url.pathname === "/api/buyback") {
         const wallet = url.searchParams.get("wallet");
         const sol = Number(url.searchParams.get("sol"));

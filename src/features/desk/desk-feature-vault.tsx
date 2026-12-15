@@ -442,7 +442,7 @@ const NOTICES: [number, string][] = [
 // Short notices protect no one, so they're test-network only; a minute is enough to watch the whole flow.
 const DEVNET_NOTICES: [number, string][] = [[60, '1 min (test)'], [600, '10 min (test)'], ...NOTICES]
 
-function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="radio"

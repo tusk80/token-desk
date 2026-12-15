@@ -72,6 +72,10 @@ export interface Desk {
 
 export type FlowResult = Flow & { failedPools: string[]; at: string }
 export type DepthResult = { priceUsd?: number; points: DepthPoint[]; note?: string; at?: string }
+export type ChartRange = '1d' | '7d' | '30d'
+// t in seconds; prices in USD; volume in USD traded in that candle.
+export type ChartPoint = { t: number; high: number; low: number; close: number; volume: number }
+export type ChartResult = { points: ChartPoint[]; note?: string; at?: string }
 
 // Carries the HTTP status, so a 4xx (not an address, unknown token) fails at once instead of being retried.
 export class ServerError extends Error {
@@ -138,6 +142,17 @@ export function useDepth(mint: string) {
   return useQuery({
     queryKey: ['depth', mint],
     queryFn: () => get<DepthResult>(`/api/depth?mint=${mint}`),
+    retry,
+    staleTime: 60_000,
+  })
+}
+
+// The main pool's price and volume from CoinGecko, cached a minute like the server.
+export function useChart(mint: string, pool: string | undefined, range: ChartRange) {
+  return useQuery({
+    queryKey: ['chart', mint, pool, range],
+    queryFn: () => get<ChartResult>(`/api/chart?mint=${mint}&pool=${pool}&range=${range}`),
+    enabled: !!pool,
     retry,
     staleTime: 60_000,
   })
