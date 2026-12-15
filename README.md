@@ -31,14 +31,14 @@ Mobile template `expo-kit-wallet`. The first commit in this repository is the un
 
 <p>
   <img src="docs/screenshots/1-team.png" width="200" alt="Signed in as the team: it holds both switches, and Burn and Give up sit in the action bar" />
-  <img src="docs/screenshots/2-lock.png" width="200" alt="Locking 40% of the supply and both switches in a team vault with a public notice" />
-  <img src="docs/screenshots/3-team-vault.png" width="200" alt="The team vault on the desk: a proposed move of 5% of supply with its countdown" />
-  <img src="docs/screenshots/4-desk.png" width="200" alt="BONK's desk with its price chart, market cap, money in pools and holders" />
+  <img src="docs/screenshots/2-lock.png" width="200" alt="The lock form: 40% of the supply, both switches ticked, a 1-minute test notice" />
+  <img src="docs/screenshots/3-team-vault.png" width="200" alt="The team vault as holders see it on the Overview tab: 40% locked with both switches, and a proposed 5% move waiting out its notice" />
+  <img src="docs/screenshots/4-desk.png" width="200" alt="BONK's desk: market cap, money in pools, holders, and the main pool's 7-day price chart" />
 </p>
 
 Taken from the release APK on an emulator with Fake Wallet: signed in as the team with its actions in the bottom bar,
-locking tokens and both switches in a vault, the vault on the desk with a move waiting out its notice (all on devnet),
-and BONK's desk with its price chart (mainnet).
+the lock form, and the vault as holders see it with a move waiting out its notice (all on devnet), then BONK's desk
+with its price chart (mainnet).
 
 ## Keys and privacy
 
