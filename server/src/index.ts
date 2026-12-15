@@ -52,7 +52,17 @@ const onDevnet = (env: Env) => env.CLUSTER === "devnet";
 const DEVNET_RPC = "https://api.devnet.solana.com";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const isAddress = (s: string | null): s is string => !!s && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+// The vault inputs' check: base58 that decodes to exactly 32 bytes, so a bad address is a 400, not a 502 later.
+const isAddress = (s: string | null): s is string => {
+  try {
+    return !!parseKey(s, "");
+  } catch {
+    return false;
+  }
+};
+
+// Past this an upstream (CoinGecko, Jupiter, Solana) counts as busy, rather than holding the request open.
+const UPSTREAM_MS = 10_000;
 
 class UpstreamError extends Error {
   constructor(public status: number, message: string) {
@@ -66,6 +76,8 @@ async function cached<T>(key: string, ttlMs: number, make: () => Promise<T>): Pr
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
   const value = await make();
+  // shortcut: clears everything past 1,000 entries rather than evicting the oldest; fine at a demo's traffic.
+  if (memo.size >= 1_000) memo.clear();
   memo.set(key, { at: Date.now(), value });
   return value;
 }
@@ -76,6 +88,7 @@ function cg<T>(env: Env, path: string): Promise<T> {
   return cached(path, 60_000, async () => {
     const res = await fetch(`https://${pro ? "pro-api" : "api"}.coingecko.com/api/v3${path}`, {
       headers: { [pro ? "x-cg-pro-api-key" : "x-cg-demo-api-key"]: env.CG_API_KEY, accept: "application/json" },
+      signal: AbortSignal.timeout(UPSTREAM_MS),
     });
     // Never echo the key: status and path only.
     if (!res.ok) throw new UpstreamError(res.status, `CoinGecko ${res.status} on ${path.split("?")[0]}`);
@@ -114,8 +127,9 @@ export function keyedRpc(env: Env): string | null {
 }
 
 // Secrets never reach a log line: error messages can quote a URL that holds a key.
-export function redact(env: Env, message: string): string {
-  let out = message;
+// Takes whatever was thrown: a non-Error has no .message, and a catch block must not throw on it.
+export function redact(env: Env, message: unknown): string {
+  let out = message instanceof Error ? message.message : String(message);
   for (const secret of [env.SOLANA_RPC_URL, env.CG_API_KEY, env.JUP_API_KEY, env.DEVNET_FAUCET_KEY]) if (secret && secret.length >= 8) out = out.split(secret.trim()).join("<secret>");
   return out.replace(/https?:\/\/\S+/g, "<url>").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
 }
@@ -123,10 +137,13 @@ export function redact(env: Env, message: string): string {
 async function rpcPost(env: Env, body: string): Promise<{ status: number; text: string }> {
   for (let attempt = 0; ; attempt++) {
     const url = onDevnet(env) ? keyedRpc(env) || DEVNET_RPC : attempt === 1 ? FALLBACK_RPC : keyedRpc(env) || PUBLIC_RPC;
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(UPSTREAM_MS) });
     const text = await res.text();
-    // Any refusal (429, 403/413 from the fallback, a -32005 body) moves on to the next try.
-    const limited = res.status !== 200 || text.includes('"code":-32005');
+    // A rate limit (429, a -32005 body) or a node error (5xx) moves on to the next try. Any other answer, a 400 or
+    // 413 included, is the request's own: retrying it would only multiply the calls. The one exception: our keyed node
+    // refusing us (401/403, a revoked or rotated key) falls back to the public node rather than failing every read.
+    const keyRefused = attempt === 0 && !onDevnet(env) && !!keyedRpc(env) && (res.status === 401 || res.status === 403);
+    const limited = keyRefused || res.status === 429 || res.status >= 500 || text.includes('"code":-32005');
     if (!limited || attempt === 2) return { status: res.status, text };
     await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
   }
@@ -302,17 +319,27 @@ async function chart(env: Env, mint: string, pool: string, range: ChartRange) {
 type Quote = { out: string } | { status: "no route" | "failed" };
 
 export function jup(env: Env, path: string, init: RequestInit = {}) {
-  if (!env.JUP_API_KEY) return fetch(`${env.JUP_API}${path}`, init);
-  return fetch(`https://api.jup.ag/swap/v1${path}`, { ...init, headers: { ...(init.headers as Record<string, string>), "x-api-key": env.JUP_API_KEY } });
+  const signal = AbortSignal.timeout(UPSTREAM_MS);
+  if (!env.JUP_API_KEY) return fetch(`${env.JUP_API}${path}`, { ...init, signal });
+  return fetch(`https://api.jup.ag/swap/v1${path}`, { ...init, headers: { ...(init.headers as Record<string, string>), "x-api-key": env.JUP_API_KEY }, signal });
 }
 
-// Only a 400 means Jupiter found no route; a 429, a 5xx or a network error means we don't know.
-async function jupQuote(env: Env, input: string, output: string, amount: bigint): Promise<Quote> {
+// Raw units worth `usd` at `price`, or null when no quote can carry it: under one unit, past u64, or not a number.
+const unitsFor = (usd: number, price: number, decimals: number) => {
+  const n = Math.floor((usd / price) * 10 ** decimals);
+  return n >= 1 && n < 2 ** 64 ? BigInt(n) : null;
+};
+
+// Only a 400 means Jupiter found no route; a 429, a 5xx, a network error or an amount no quote can carry means we
+// don't know.
+async function jupQuote(env: Env, input: string, output: string, amount: bigint | null): Promise<Quote> {
+  if (amount == null) return { status: "failed" };
   try {
     const res = await jup(env, `/quote?inputMint=${input}&outputMint=${output}&amount=${amount}&slippageBps=100`);
     if (res.status === 400) return { status: "no route" };
     const out = res.ok ? ((await res.json()) as { outAmount?: string }).outAmount : undefined;
-    return out ? { out } : { status: "failed" };
+    // Nothing out (an amount under one unit of the other side, say) can't be measured against: unknown.
+    return out && out !== "0" ? { out } : { status: "failed" };
   } catch {
     return { status: "failed" };
   }
@@ -327,7 +354,7 @@ async function depth(env: Env, mint: string) {
   const hit = memo.get(`depth:${mint}`);
   if (hit && Date.now() - hit.at < 60_000) return hit.value;
 
-  const sellIn = (usd: number) => BigInt(Math.floor((usd / price) * 10 ** chain.decimals));
+  const sellIn = (usd: number) => unitsFor(usd, price, chain.decimals);
   const buyIn = (usd: number) => BigInt(usd * 1e6);
   const point = (sizeUsd: number, side: "sell" | "buy", q: Quote, ref: Quote): DepthPoint =>
     "out" in q && "out" in ref
@@ -412,7 +439,7 @@ async function moveImpact(env: Env, mint: string, raw: bigint, decimals: number)
     const price = num(token?.data?.attributes?.price_usd);
     if (!price) return { usd: null, costPct: null };
     const usd = (Number(raw) / 10 ** decimals) * price;
-    const ref = await jupQuote(env, mint, USDC, BigInt(Math.floor((DEPTH_REF_USD / price) * 10 ** decimals)));
+    const ref = await jupQuote(env, mint, USDC, unitsFor(DEPTH_REF_USD, price, decimals));
     const q = "out" in ref ? await jupQuote(env, mint, USDC, raw) : ref;
     return { usd, costPct: "out" in q && "out" in ref ? depthCost(usd, q.out, DEPTH_REF_USD, ref.out) : null };
   });
@@ -448,7 +475,7 @@ async function vaultLookup(env: Env, mint: string, wallet: string | null, fresh:
       }),
     ];
     const accs = await accounts(env, keys);
-    const holds = accs[0] ? tokenAccountAmount(accs[0].data) : 0n;
+    const holds = accs[0] ? tokenAccountAmount(accs[0]) : 0n;
     const v = readVault({
       multisigPda: f.multisigPda,
       ms: f.ms,
@@ -460,7 +487,10 @@ async function vaultLookup(env: Env, mint: string, wallet: string | null, fresh:
     // Receiving token accounts -> the wallets that own them, so "to whom" reads as a wallet.
     const toAccounts = [...new Set(v.proposals.flatMap((p) => p.actions.map((a) => a.toAccount).filter((x): x is string => !!x)))];
     const owners = new Map<string, string>();
-    (await accounts(env, toAccounts.map((a) => new PublicKey(a)))).forEach((acc, i) => acc && owners.set(toAccounts[i], tokenAccountOwner(acc.data)));
+    (await accounts(env, toAccounts.map((a) => new PublicKey(a)))).forEach((acc, i) => {
+      const owner = acc && tokenAccountOwner(acc);
+      if (owner) owners.set(toAccounts[i], owner);
+    });
     for (const p of v.proposals) {
       p.actions = p.actions.map(({ toAccount, ...a }) => ("to" in a && toAccount ? { ...a, to: owners.get(toAccount) ?? null } : a));
       const moving = p.actions.reduce((s, a) => s + (a.kind === "move" ? BigInt(a.amount) : 0n), 0n);
@@ -528,12 +558,18 @@ async function searchLocks(
     params: [program, { encoding: "base64", commitment: "confirmed", filters, dataSlice: slice }],
   });
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(keyedRpc(env) || (onDevnet(env) ? DEVNET_RPC : FALLBACK_RPC), { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
+    const res = await fetch(keyedRpc(env) || (onDevnet(env) ? DEVNET_RPC : FALLBACK_RPC), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(UPSTREAM_MS),
+    }).catch(() => null);
     if (!res || res.status === 429) {
       await new Promise((r) => setTimeout(r, 600));
       continue;
     }
-    const text = await res.text();
+    const text = await res.text().catch(() => null); // timed out mid-answer: this source failed, the other still counts
+    if (text == null) break;
     // Counted without parsing: JUP has thousands of Jupiter locks, more than this server should read per desk.
     if (text.length > MAX_LOCK_ANSWER) return { source: { name, status: "too many", found: text.split('"pubkey"').length - 1 }, locks: [] };
     const parsed: any = res.ok ? JSON.parse(text) : null;
@@ -594,14 +630,26 @@ const RPC_METHODS = new Set([
   "getSlot",
 ]);
 
+// Characters: ten calls of 100 addresses each fit with room to spare.
+const MAX_RPC_BODY = 64_000;
+
 async function rpcProxy(req: Request, env: Env): Promise<Response> {
-  const body: any = await req.json().catch(() => null);
+  const text = await req.text();
+  if (text.length > MAX_RPC_BODY) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large for the Token Desk RPC proxy" } }, 413);
+  let body: any = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // not JSON: refused below like an unknown method
+  }
   const calls = Array.isArray(body) ? body : [body];
   if (calls.length === 0 || calls.length > 10 || !calls.every((c) => c && RPC_METHODS.has(c.method))) {
     return json({ jsonrpc: "2.0", id: Array.isArray(body) ? null : (body?.id ?? null), error: { code: -32601, message: "Method not available on the Token Desk RPC proxy" } }, 400);
   }
   const res = await rpcPost(env, JSON.stringify(body));
-  return new Response(res.text, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  // A node's own error page could quote the keyed URL, so past a 200 only its status goes back.
+  const out = res.status === 200 ? res.text : JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32603, message: `The Solana node answered ${res.status}. Try again.` } });
+  return new Response(out, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
 
 const json = (body: unknown, status = 200) =>
@@ -668,7 +716,7 @@ async function tryToken(req: Request, env: Env): Promise<Response> {
     // The phone waits for confirmation itself; a Worker can't hold the socket that confirming needs.
     return json({ mint: mint.publicKey.toBase58(), signature, lastValidBlockHeight: String(bh.lastValidBlockHeight), solSent: topUp / 1e9 });
   } catch (e) {
-    console.log("try error", redact(env, (e as Error).message));
+    console.log("try error", redact(env, e));
     return json({ error: "Couldn't make a test token right now. Try again in a minute." }, 502);
   }
 }
@@ -676,9 +724,15 @@ async function tryToken(req: Request, env: Env): Promise<Response> {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    // A browser's preflight: answered here, so it never runs a handler and its upstream calls.
+    if (req.method === "OPTIONS")
+      return new Response(null, {
+        status: 204,
+        headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" },
+      });
     if (url.pathname === "/rpc" && req.method === "POST")
       return rpcProxy(req, env).catch((e) => {
-        console.log("rpc error", redact(env, (e as Error).message));
+        console.log("rpc error", redact(env, e));
         return json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "The Solana node didn't answer. Try again." } }, 502);
       });
     if (url.pathname === "/api/try" && req.method === "POST") return tryToken(req, env);
@@ -698,7 +752,7 @@ export default {
         return json(await vaultBuild(env, mint, url.pathname.slice("/api/vault/".length), body));
       }
       if (url.pathname === "/api/flow") {
-        const pools = (url.searchParams.get("pools") ?? "").split(",").filter(Boolean);
+        const pools = [...new Set((url.searchParams.get("pools") ?? "").split(",").filter(Boolean))]; // a pool twice would count its trades twice
         if (pools.length === 0 || pools.length > 3 || !pools.every(isAddress)) return json({ error: "Give 1 to 3 pool addresses." }, 400);
         return json(await flow(env, mint, pools));
       }
@@ -710,11 +764,14 @@ export default {
         return json(await chart(env, mint, pool, range));
       }
       if (url.pathname === "/api/buyback") {
+        // Jupiter quotes mainnet only: a devnet swap would be a mainnet transaction the devnet can't run.
+        if (onDevnet(env)) return json({ error: "Jupiter has no devnet market, so buybacks work on mainnet only." }, 400);
         const wallet = url.searchParams.get("wallet");
-        const sol = Number(url.searchParams.get("sol"));
-        if (!isAddress(wallet) || !(sol > 0 && sol <= 1000)) return json({ error: "Give a wallet and 0 to 1000 SOL." }, 400);
+        // In lamports, so a sliver of SOL that rounds to nothing is refused here, not reported as "no route".
+        const lamports = Math.round(Number(url.searchParams.get("sol")) * 1e9);
+        if (!isAddress(wallet) || !(lamports >= 1 && lamports <= 1000e9)) return json({ error: "Give a wallet and 0 to 1000 SOL." }, 400);
         try {
-          return json(await buyback(env, mint, wallet, BigInt(Math.round(sol * 1e9))));
+          return json(await buyback(env, mint, wallet, BigInt(lamports)));
         } catch (e) {
           if (e instanceof UpstreamError && e.status === 400) return json({ error: "Jupiter has no route to buy this token right now." }, 400);
           throw e;
@@ -723,7 +780,7 @@ export default {
       return json({ error: "Not found" }, 404);
     } catch (e) {
       if (e instanceof InputError) return json({ error: e.message }, 400);
-      console.log("api error", redact(env, (e as Error).message));
+      console.log("api error", redact(env, e));
       if (e instanceof UpstreamError && e.status === 404) return json({ error: "CoinGecko doesn’t know this token yet." }, 404);
       return json({ error: "The data sources are busy. Try again in a minute." }, 502);
     }

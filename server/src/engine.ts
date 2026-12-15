@@ -121,7 +121,7 @@ export function plausiblePools(pools: Pool[], totalReserveUsd: number | null): {
 export function priceGaps(pools: Pool[]): Gaps {
   const skipped: Gaps["skipped"] = [];
   const live = pools.filter((p) => {
-    if (p.priceUsd == null) return skipped.push({ name: p.name, why: "no price" }), false;
+    if (p.priceUsd == null || p.priceUsd <= 0) return skipped.push({ name: p.name, why: "no price" }), false; // 0 can't be divided by
     if ((p.liquidityUsd ?? 0) < MIN_GAP_POOL_USD) return skipped.push({ name: p.name, why: "under $5K" }), false;
     if (p.buys1h + p.sells1h === 0) return skipped.push({ name: p.name, why: "no trades in the last hour" }), false;
     return true;

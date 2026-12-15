@@ -57,11 +57,13 @@ export function decodeStreamflow(address: string, slice: Uint8Array): Lock {
   const [cancelBySender, cancelByRecipient, autoWithdraw, transferBySender, , canTopup] = [457, 458, 459, 460, 461, 462].map(flag);
   // Streamflow's own rule for calling a stream a lock (isTokenLock in its SDK).
   const isLock = !canTopup && !autoWithdraw && !cancelBySender && !cancelByRecipient && !transferBySender && cliffAmount >= deposited - 1n;
+  const maker = key(b, o(49));
+  const recipient = key(b, o(113));
   return {
     source: "Streamflow",
     address,
-    maker: key(b, o(49)),
-    recipient: key(b, o(113)),
+    maker,
+    recipient,
     total: deposited,
     cliff: at(b, o(441)),
     cliffAmount,
@@ -69,7 +71,8 @@ export function decodeStreamflow(address: string, slice: Uint8Array): Lock {
     perPeriod: big(b, o(433)),
     end: at(b, o(33)),
     kind: isLock ? "lock" : "vesting",
-    cancelable: cancelBySender,
+    // A team that locked to itself can also cancel as the recipient.
+    cancelable: cancelBySender || (cancelByRecipient && maker === recipient),
     cancelled: at(b, o(25)) > 0,
   };
 }
@@ -84,11 +87,13 @@ export function decodeJupiter(address: string, slice: Uint8Array): Lock {
   const perPeriod = big(b, o(168));
   const periods = big(b, o(176));
   const cancelMode = b[o(138)]; // 0 nobody, 1 creator, 2 recipient, 3 either
+  const maker = key(b, o(72));
+  const recipient = key(b, o(8));
   return {
     source: "Jupiter Lock",
     address,
-    maker: key(b, o(72)),
-    recipient: key(b, o(8)),
+    maker,
+    recipient,
     total: cliffAmount + perPeriod * periods,
     cliff,
     cliffAmount,
@@ -96,7 +101,7 @@ export function decodeJupiter(address: string, slice: Uint8Array): Lock {
     perPeriod,
     end: Math.min(cliff + period * Number(periods), NEVER),
     kind: periods === 0n || perPeriod === 0n ? "lock" : "vesting",
-    cancelable: cancelMode === 1 || cancelMode === 3,
+    cancelable: cancelMode === 1 || cancelMode === 3 || (cancelMode === 2 && maker === recipient),
     cancelled: at(b, o(200)) > 0,
   };
 }
@@ -110,15 +115,17 @@ export function unlocked(l: Lock, t: number): bigint {
   return u > l.total ? l.total : u;
 }
 
-// The next moment more of it unlocks, and how much, or null when it's all out.
+// The next moment more of it unlocks, and how much, or null when it's all out or never unlocks.
 export function nextUnlock(l: Lock, now: number): { at: number; raw: bigint } | null {
   const done = unlocked(l, now);
   if (done >= l.total) return null;
-  let t: number;
-  if (now < l.cliff) t = l.cliff;
-  else if (l.period > 0) t = l.cliff + (Math.floor((now - l.cliff) / l.period) + 1) * l.period;
-  else t = l.end;
-  if (t > l.end) t = l.end;
+  // The schedule's next step after `from`: the cliff, then each period, else the end.
+  const step = (from: number) => Math.min(from < l.cliff ? l.cliff : l.period > 0 ? l.cliff + (Math.floor((from - l.cliff) / l.period) + 1) * l.period : l.end, l.end);
+  let t = step(now);
+  // A cliff amount of 0 (common in vesting) unlocks nothing at the cliff: the first unlock is a period later.
+  if (unlocked(l, t) === done) t = step(t);
+  if (unlocked(l, t) === done) t = l.end; // nothing per period either: all of it at the end
+  if (t >= NEVER) return null; // the year-3000 stand-in is not a date
   return { at: t, raw: unlocked(l, t) - done };
 }
 

@@ -45,6 +45,13 @@ describe("priceGaps", () => {
     expect(g.gaps[0].gapPct).toBeCloseTo(3);
   });
 
+  it("skips a pool priced at 0 instead of dividing by it", () => {
+    const g = priceGaps([pool("zero", 0, 1_000_000), pool("live", 1, 50_000), pool("off", 1.03, 50_000)]);
+    expect(g.reference?.name).toBe("live");
+    expect(g.gaps.map((x) => [x.name, Number.isFinite(x.gapPct)])).toEqual([["off", true]]);
+    expect(g.skipped).toEqual([{ name: "zero", why: "no price" }]);
+  });
+
   it("skips quiet and tiny pools, and says why", () => {
     const g = priceGaps([pool("deep", 1, 1_000_000), pool("quiet", 2, 50_000, 0), pool("tiny", 2, 100)]);
     expect(g.gaps).toEqual([]);

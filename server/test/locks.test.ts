@@ -24,6 +24,35 @@ describe("Streamflow decoding matches Streamflow's SDK", () => {
   });
 });
 
+// A copy of a real account with one byte changed, to test a flag no fixture has set.
+const withByte = (b64: string, at: number, value: number) => {
+  const b = Buffer.from(b64, "base64");
+  b[at] = value;
+  return b.toString("base64");
+};
+
+describe("a team that locked to itself can cancel as the recipient", () => {
+  it("Streamflow: cancel by recipient counts when maker and recipient are the same wallet", () => {
+    const self = fixture.streamflow.find((s) => s.expected.sender === s.expected.recipient && !s.expected.cancelableBySender)!;
+    expect(decodeStreamflow(self.address, sliceOf(self.data, STREAMFLOW_QUERY.slice)).cancelable).toBe(false);
+    expect(decodeStreamflow(self.address, sliceOf(withByte(self.data, 458, 1), STREAMFLOW_QUERY.slice)).cancelable).toBe(true);
+    // Someone else's recipient cancelling isn't the maker taking it back.
+    const other = fixture.streamflow.find((s) => s.expected.sender !== s.expected.recipient)!;
+    expect(decodeStreamflow(other.address, sliceOf(withByte(withByte(other.data, 457, 0), 458, 1), STREAMFLOW_QUERY.slice)).cancelable).toBe(false);
+  });
+
+  it("Jupiter Lock: cancel mode 2 (recipient) counts when maker and recipient are the same wallet", () => {
+    const decode = (j: (typeof fixture.jupiter)[number], mode: number) => decodeJupiter(j.address, sliceOf(withByte(j.data, 138, mode), JUPITER_QUERY.slice));
+    const all = fixture.jupiter.map((j) => ({ j, l: decodeJupiter(j.address, sliceOf(j.data, JUPITER_QUERY.slice)) }));
+    const self = all.find((x) => x.l.maker === x.l.recipient)!.j;
+    const other = all.find((x) => x.l.maker !== x.l.recipient)!.j;
+    expect(decode(self, 2).cancelable).toBe(true);
+    expect(decode(other, 2).cancelable).toBe(false);
+    expect(decode(other, 1).cancelable).toBe(true);
+    expect(decode(self, 0).cancelable).toBe(false);
+  });
+});
+
 describe("Jupiter Lock decoding", () => {
   it.each(fixture.jupiter.map((j) => [j.address.slice(0, 6), j] as const))("%s reads as a sane schedule for BONK", (_, j) => {
     const raw = Buffer.from(j.data, "base64");
@@ -90,6 +119,28 @@ describe("unlock schedule", () => {
     expect(s.allUnlockedAt).toBeNull();
     expect(s.neverUnlock).toBe(1);
     expect(s.locked).toBe("1000");
+  });
+
+  it("with a cliff amount of 0, names the first period after the cliff, not the cliff", () => {
+    const l = lock({ cliffAmount: 0n, total: 600n });
+    expect(nextUnlock(l, 50)).toEqual({ at: 110, raw: 100n });
+    expect(summarize([l], [], 1_000n, 50).nextUnlock).toEqual({ at: 110, raw: "100" });
+    // A real BONK Jupiter vesting with a 0 cliff amount, seen before its cliff.
+    const j = fixture.jupiter.find((x) => x.address.startsWith("Bo8Bia"))!;
+    const real = decodeJupiter(j.address, sliceOf(j.data, JUPITER_QUERY.slice));
+    expect(real.cliffAmount).toBe(0n);
+    expect(nextUnlock(real, real.cliff - 100)).toEqual({ at: real.cliff + real.period, raw: real.perPeriod });
+  });
+
+  it("with nothing per period, names the end", () => {
+    expect(nextUnlock(lock({ cliffAmount: 0n, perPeriod: 0n }), 50)).toEqual({ at: 160, raw: 1000n });
+    expect(nextUnlock(lock({ perPeriod: 0n }), 125)).toEqual({ at: 160, raw: 600n });
+  });
+
+  it("gives no date for a lock that never unlocks", () => {
+    const never = lock({ end: NEVER, period: 0, perPeriod: 0n, cliffAmount: 1000n, cliff: NEVER });
+    expect(nextUnlock(never, 125)).toBeNull();
+    expect(summarize([never], [], 10_000n, 125).nextUnlock).toBeNull();
   });
 
   it("skips dust when naming the next unlock", () => {

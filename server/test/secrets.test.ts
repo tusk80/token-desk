@@ -45,8 +45,17 @@ describe("JUP_API_KEY", () => {
   it("uses the keyless API without one", async () => {
     const f = seen();
     await jup({ JUP_API: "https://lite-api.jup.ag/swap/v1" } as any, "/quote?x=1");
-    expect(f).toHaveBeenCalledWith("https://lite-api.jup.ag/swap/v1/quote?x=1", {});
+    expect(f).toHaveBeenCalledWith("https://lite-api.jup.ag/swap/v1/quote?x=1", { signal: expect.any(AbortSignal) });
   });
 
   it("scrubs the key from logs", () => expect(redact({ ...env(), JUP_API_KEY: "jup-secret-key" }, "bad jup-secret-key")).toBe("bad <secret>"));
+});
+
+describe("redact takes whatever was thrown", () => {
+  it("reads an Error's message and survives a non-Error", () => {
+    expect(redact(env(), new Error("bad CG-secretsecret123"))).toBe("bad <secret>");
+    expect(redact(env(), undefined)).toBe("undefined");
+    expect(redact(env(), null)).toBe("null");
+    expect(redact(env(), { code: 1 })).toBe("[object Object]");
+  });
 });

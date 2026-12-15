@@ -58,8 +58,15 @@ export function vaultOf(createKey: PublicKey) {
 }
 
 export function parseKey(s: unknown, what: string): PublicKey {
-  if (typeof s !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) throw new InputError(`${what} isn't a Solana address.`);
-  return new PublicKey(s);
+  // The pattern first: PublicKey also takes numbers and arrays.
+  if (typeof s === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) {
+    try {
+      return new PublicKey(s);
+    } catch {
+      // 44 base58 characters can decode to more than 32 bytes: still not an address
+    }
+  }
+  throw new InputError(`${what} isn't a Solana address.`);
 }
 
 export function parseAmount(s: unknown, what: string): bigint {
@@ -97,10 +104,11 @@ function parseRules(body: any, creator: PublicKey): Rules {
   const members = body.members.map((m: unknown, i: number) => parseKey(m, `Member ${i + 1}`));
   if (new Set(members.map((m: PublicKey) => m.toBase58())).size !== members.length) throw new InputError("A member is listed twice.");
   if (!members.some((m: PublicKey) => m.equals(creator))) throw new InputError("The creator must be one of the members.");
-  const threshold = Number(body?.threshold);
+  // Numbers only: Number(null), Number("") and Number(true) would quietly read as no notice or 1 approval.
+  const threshold = body?.threshold;
   if (!Number.isInteger(threshold) || threshold < 1 || threshold > members.length)
     throw new InputError(`Approvals needed must be 1 to ${members.length}.`);
-  const noticeSec = Number(body?.noticeSec);
+  const noticeSec = body?.noticeSec;
   if (!Number.isInteger(noticeSec) || noticeSec < 0 || noticeSec > MAX_NOTICE_SEC) throw new InputError("The notice must be 0 to 30 days.");
   return { members, threshold, noticeSec };
 }
@@ -118,6 +126,9 @@ export function parseLock(body: any): LockInput {
 const sameRules = (r: Rules, ms: multisig.accounts.Multisig) =>
   r.threshold === ms.threshold &&
   r.noticeSec === ms.timeLock &&
+  // As Token Desk makes them: no key that changes the rules alone, and every member can propose, vote and run.
+  ms.configAuthority.equals(PublicKey.default) &&
+  ms.members.every((x) => x.permissions.mask === multisig.types.Permissions.all().mask) &&
   r.members.length === ms.members.length &&
   r.members.every((m) => ms.members.some((x) => x.key.equals(m)));
 
@@ -132,7 +143,7 @@ export function buildLock(input: LockInput, token: Token, opts: { existing: mult
   if (opts.existing) {
     if (rules && !sameRules(rules, opts.existing))
       throw new InputError(
-        `This wallet already has a vault (${opts.existing.threshold} of ${opts.existing.members.length}, ${opts.existing.timeLock} s notice). Locking adds to it under those rules.`,
+        `This wallet already has a vault (${opts.existing.threshold} of ${opts.existing.members.length}, ${opts.existing.timeLock} s notice${opts.existing.configAuthority.equals(PublicKey.default) ? "" : ", and a key that can change its rules alone"}). Locking adds to it under those rules.`,
       );
   } else {
     if (!rules) throw new InputError("Choose the vault's members, approvals and notice.");
@@ -318,11 +329,13 @@ export function describe(message: multisig.accounts.VaultTransaction["message"],
     const data = Uint8Array.from(ix.data as ArrayLike<number>);
     const acct = (i: number) => keys[(ix.accountIndexes as ArrayLike<number>)[i]]?.toBase58();
     if (!keys[ix.programIdIndex]?.equals(program) || data.length === 0) return { kind: "other" };
+    // Too short for the amount it carries (the chain would refuse it too): "other", and the rest still read.
+    if (data[0] !== 6 && data.length < 9) return { kind: "other" };
     switch (data[0]) {
       case 3: // Transfer: source, destination, authority
         return acct(0) === vaultAta ? { kind: "move", amount: u64(data, 1).toString(), to: null, toAccount: acct(1) } : { kind: "other" };
-      case 12: // TransferChecked: source, mint, destination, authority
-        return acct(1) === mint ? { kind: "move", amount: u64(data, 1).toString(), to: null, toAccount: acct(2) } : { kind: "other" };
+      case 12: // TransferChecked: source, mint, destination, authority. From another account it isn't the vault's tokens.
+        return acct(0) === vaultAta && acct(1) === mint ? { kind: "move", amount: u64(data, 1).toString(), to: null, toAccount: acct(2) } : { kind: "other" };
       case 7: // MintTo: mint, destination, authority
       case 14: // MintToChecked
         return acct(0) === mint ? { kind: "mint", amount: u64(data, 1).toString(), to: null, toAccount: acct(1) } : { kind: "other" };
@@ -330,8 +343,8 @@ export function describe(message: multisig.accounts.VaultTransaction["message"],
       case 15: // BurnChecked
         return acct(1) === mint ? { kind: "burn", amount: u64(data, 1).toString() } : { kind: "other" };
       case 6: {
-        // SetAuthority: [6, type, option, pubkey?]
-        if (acct(0) !== mint || (data[1] !== 0 && data[1] !== 1)) return { kind: "other" };
+        // SetAuthority: [6, type, option, pubkey?]. A missing option byte or key must not read as "given up".
+        if (acct(0) !== mint || (data[1] !== 0 && data[1] !== 1) || !(data[2] === 0 || (data[2] === 1 && data.length >= 35))) return { kind: "other" };
         const to = data[2] === 1 ? new PublicKey(data.subarray(3, 35)).toBase58() : null;
         return { kind: "switch", which: data[1] === 0 ? "mint" : "freeze", to };
       }
@@ -450,7 +463,10 @@ export function readVault(args: {
   };
 }
 
+// Anything else at a token account's address (a PDA someone sent lamports to, say) holds none of the token.
+type RawAccount = { data: Uint8Array; owner: string };
+const isTokenAccount = (acc: RawAccount) => (acc.owner === TOKEN_PROGRAM_ID.toBase58() || acc.owner === TOKEN_2022_PROGRAM_ID.toBase58()) && acc.data.length >= 165;
 // A token account's owner sits at bytes 32..64, the same in both token programs.
-export const tokenAccountOwner = (data: Uint8Array) => new PublicKey(data.subarray(32, 64)).toBase58();
+export const tokenAccountOwner = (acc: RawAccount) => (isTokenAccount(acc) ? new PublicKey(acc.data.subarray(32, 64)).toBase58() : null);
 // And its amount at bytes 64..72.
-export const tokenAccountAmount = (data: Uint8Array) => u64(data, 64);
+export const tokenAccountAmount = (acc: RawAccount) => (isTokenAccount(acc) ? u64(acc.data, 64) : 0n);
