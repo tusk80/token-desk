@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Button } from 'heroui-native/button'
 import { Input } from 'heroui-native/input'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -65,6 +65,11 @@ export function useTeam(desk: Desk) {
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const running = useRef(false)
+  // The wallet as of the latest render, for the sign-in fallback after a wallet visit.
+  const latest = useRef(wallet)
+  useEffect(() => {
+    latest.current = wallet
+  })
   const queryClient = useQueryClient()
   const { token, chain: mint } = desk
   const me = account?.address
@@ -99,18 +104,31 @@ export function useTeam(desk: Desk) {
   // Free and sends nothing: Sign In With Solana proves this phone controls the wallet.
   const signIn = () =>
     run('signin', async () => {
-      // One wallet visit: a connect followed at once by a sign-in got the second one cancelled on first use.
-      const out = await wallet.signIn(
-        createSignInPayload({
-          account,
-          cluster: cluster.id,
-          session: createSignInSession(),
-          statement: `Open the ${token.symbol || token.name} desk as its team.`,
-        }),
-      )
-      // A wallet may answer with another account than the one connected before (Fake Wallet keeps one per
-      // network); who signed is who's signed in, and `active` below still needs it to be the connected account.
-      setSignedIn(out.account.address)
+      const payload = createSignInPayload({
+        account,
+        cluster: cluster.id,
+        session: createSignInSession(),
+        statement: `Open the ${token.symbol || token.name} desk as its team.`,
+      })
+      try {
+        // One wallet visit: a connect followed at once by a sign-in got the second one cancelled on first use.
+        const out = await wallet.signIn(payload)
+        // A wallet may answer with another account than the one connected before (Fake Wallet keeps one per
+        // network); who signed is who's signed in, and `active` below still needs it to be the connected account.
+        setSignedIn(out.account.address)
+      } catch (e) {
+        // Phantom and other wallets on the older protocol reconnect silently with the saved connection and skip the
+        // sign-in, and the library says so. The connected wallet then signs the same text as a plain message, so
+        // the account never changes (forgetting the connection made Fake Wallet hand out a new one).
+        if (!(e instanceof Error && e.message === 'Sign in result not retrieved.')) throw e
+        // Straight back from the wallet, a new visit at once can be cancelled; this also lets the saved account land.
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        const signer = latest.current.account
+        if (!signer) throw e
+        const text = `${payload.statement}\n\nWallet: ${signer.address}\nNonce: ${payload.nonce}\nIssued at: ${payload.issuedAt}`
+        await latest.current.signMessages(new TextEncoder().encode(text))
+        setSignedIn(signer.address)
+      }
       return { ok: true, text: 'Signed in. Nothing was sent and nothing was spent.' }
     })
 

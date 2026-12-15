@@ -10,7 +10,7 @@
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "package": "com.tokendesk.app",
       "predictiveBackGestureEnabled": false,
-      "versionCode": 8
+      "versionCode": 10
     },
     "experiments": {
       "reactCompiler": true,
@@ -21,7 +21,7 @@
       "icon": "./assets/expo.icon"
     },
     "name": "Token Desk",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "plugins": [
       [
