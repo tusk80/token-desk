@@ -25,7 +25,7 @@ Mobile template `expo-kit-wallet`. The first commit in this repository is the un
 - APK: [token-desk-1.0.2.apk](https://github.com/tusk80/token-desk/releases/download/v1.0.2/token-desk-1.0.2.apk)
   from the [v1.0.2 release](https://github.com/tusk80/token-desk/releases/tag/v1.0.2), which also says how to try it
   (or see [Try a vault with test tokens](#try-a-vault-with-test-tokens))
-- Demo video: _link, added before submission_
+- Demo video: [Token Desk on X](https://x.com/farukonstrike/status/2132922890181853225) (1:42, the wallet flow on an emulator with Fake Wallet)
 - API server: https://token-desk.tester80.workers.dev (mainnet) and https://token-desk-devnet.tester80.workers.dev
   (devnet, for trying vaults with free test tokens)
 
