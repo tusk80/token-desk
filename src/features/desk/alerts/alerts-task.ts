@@ -5,7 +5,7 @@ import * as TaskManager from 'expo-task-manager'
 import { createMMKV } from 'react-native-mmkv'
 
 import { APP_STORAGE_ID } from '@/features/cluster/data-access/create-cluster-props'
-import { get, type Desk, type VaultLookup } from '@/features/desk/data-access/desk-api'
+import { get, type ApiCluster, type Desk, type VaultLookup } from '@/features/desk/data-access/desk-api'
 import { networkOf, readWatchlist, type Watched } from '@/features/desk/data-access/watchlist'
 import { poolMoney } from '@/features/desk/ui/findings'
 import { proposalText } from '@/features/desk/ui/vault-format'
@@ -21,7 +21,8 @@ const storage = createMMKV({ id: APP_STORAGE_ID })
 // Mainnet keeps the key it always had, so its history survives; devnet gets its own.
 const snapKey = (w: Watched) =>
   networkOf(w) === 'solana:devnet' ? `alerts:snap:devnet:${w.mint}` : `alerts:snap:${w.mint}`
-const BRIEF_KEY = 'alerts:brief-day'
+// The day each network's brief last went out, so one network failing or briefing never skips the other.
+const briefKey = (net: ApiCluster) => (net === 'solana:devnet' ? 'alerts:brief-day:devnet' : 'alerts:brief-day')
 
 function snapshotOf(desk: Desk, vault: VaultLookup | null): Snapshot {
   const money = poolMoney(desk.pools)
@@ -66,12 +67,24 @@ const notify = (title: string, body: string, w: Watched) =>
     trigger: { channelId: CHANNEL },
   })
 
-// Also run from the "Check now" button, so the demo doesn't wait on Android's schedule.
-export async function runChecks(now = new Date()): Promise<{ checked: number; alerts: number; first: number }> {
+type Checked = { checked: number; alerts: number; first: number }
+let running: Promise<Checked> | null = null
+
+// Also run from the "Check now" button, so the demo doesn't wait on Android's schedule. A second call while one
+// runs (the background task and the button) shares it, so no alert or brief goes out twice.
+export function runChecks(now = new Date()): Promise<Checked> {
+  running ??= check(now).finally(() => {
+    running = null
+  })
+  return running
+}
+
+async function check(now: Date): Promise<Checked> {
   await ensureChannel()
   // Local date, since the brief is tied to local 8:00 (a UTC date would flip at 3:00 in Istanbul).
   const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
-  const sendBrief = now.getHours() >= BRIEF_HOUR && storage.getString(BRIEF_KEY) !== today
+  const briefDue = (net: ApiCluster) => now.getHours() >= BRIEF_HOUR && storage.getString(briefKey(net)) !== today
+  const briefed = new Set<ApiCluster>()
   let checked = 0
   let alerts = 0
   let first = 0 // tokens with no earlier check to compare against
@@ -85,17 +98,26 @@ export async function runChecks(now = new Date()): Promise<{ checked: number; al
     const vault = await get<VaultLookup>(`/api/vault?mint=${w.mint}`, undefined, net).catch(() => null)
     const next = snapshotOf(desk, vault)
     const saved = storage.getString(snapKey(w))
-    const prev: Snapshot | undefined = saved ? JSON.parse(saved) : undefined
+    let prev: Snapshot | undefined
+    try {
+      prev = saved ? JSON.parse(saved) : undefined
+    } catch {
+      // A broken saved check is replaced below; until then there's nothing to compare against.
+    }
     if (!prev) first++
     const label = desk.token.symbol || w.symbol || w.name
     for (const line of prev ? compare(prev, next) : []) {
       await notify(label, line, w)
       alerts++
     }
-    if (sendBrief) await notify(`${label} today`, brief(prev, next), w)
+    // Marked as sent only after the loop, so every token on the network gets today's brief.
+    if (briefDue(net)) {
+      await notify(`${label} today`, brief(prev, next), w)
+      briefed.add(net)
+    }
     storage.set(snapKey(w), JSON.stringify(next))
   }
-  if (sendBrief && checked > 0) storage.set(BRIEF_KEY, today)
+  for (const net of briefed) storage.set(briefKey(net), today)
   return { checked, alerts, first }
 }
 

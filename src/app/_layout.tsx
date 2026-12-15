@@ -12,6 +12,10 @@ import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { AppProviders } from '@/features/core/data-access/app-providers'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
+// Notification taps already acted on. Outside the component: the last response comes back on a remount, which would
+// reset a useRef and open the same desk again.
+const handledTaps = new Set<string>()
+
 export default function Layout() {
   return (
     <AppProviders>
@@ -27,11 +31,13 @@ function AppTabs() {
 
   // Tapping an alert opens that token's desk, on the alert's network: on the other one it would say "not a token".
   useEffect(() => {
-    const data = response?.notification.request.content.data
-    if (typeof data?.mint !== 'string') return
+    const request = response?.notification.request
+    const data = request?.content.data
+    if (!request || typeof data?.mint !== 'string' || handledTaps.has(request.identifier)) return
+    handledTaps.add(request.identifier)
     if ((data.cluster === 'solana:devnet' || data.cluster === 'solana:mainnet') && data.cluster !== cluster.id)
       setCluster(data.cluster)
-    router.push({ pathname: '/desk/[mint]', params: { mint: data.mint } })
+    router.navigate({ pathname: '/desk/[mint]', params: { mint: data.mint } })
     // Only a new tap opens a desk; a network change on its own must not reopen the last one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [response])

@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Button } from 'heroui-native/button'
 import { Input } from 'heroui-native/input'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -64,6 +64,7 @@ export function useTeam(desk: Desk) {
   const [signedIn, setSignedIn] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
+  const running = useRef(false)
   const queryClient = useQueryClient()
   const { token, chain: mint } = desk
   const me = account?.address
@@ -77,6 +78,9 @@ export function useTeam(desk: Desk) {
     : []
 
   async function run(label: string, fn: () => Promise<Result>) {
+    // busy disables the buttons only after a render: a fast double tap mustn't visit the wallet twice.
+    if (running.current) return
+    running.current = true
     setBusy(label)
     setResult(null)
     try {
@@ -87,6 +91,7 @@ export function useTeam(desk: Desk) {
     } catch (e) {
       setResult({ label, ok: false, text: formatError(e), signature: (e as { signature?: string }).signature })
     } finally {
+      running.current = false
       setBusy(null)
     }
   }
@@ -133,7 +138,7 @@ export function useTeam(desk: Desk) {
     run(what, async () => {
       const yes = await confirm(
         `Give up the ${what}?`,
-        `This can never be undone. After it, nobody, including you, can ${type === AuthorityType.MintTokens ? 'print more' : 'freeze holders'} of ${token.symbol}.`,
+        `This can never be undone. After it, nobody, including you, can ${type === AuthorityType.MintTokens ? 'print more' : 'freeze holders'} of ${token.symbol || 'this token'}.`,
         'Give it up',
       )
       if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
@@ -161,16 +166,18 @@ export function useTeam(desk: Desk) {
 
 // The Team view: who you are to this token. The actions themselves sit in the bar at the bottom.
 export function DeskFeatureTeam({ desk, team, vault }: { desk: Desk; team: Team; vault?: VaultLookup }) {
-  const { token } = desk
+  const sym = desk.token.symbol || 'this token'
   // Once the switches sit in a vault, its members hold neither: membership is what makes them the team.
   const member = !!team.signedIn && !!vault?.vaults.some((v) => v.members.includes(team.signedIn!))
+  // The same test the bar uses: Buy back is mainnet only.
+  const canBuy = apiCluster(useAppCluster().cluster.id) !== 'solana:devnet'
   return (
     <View className="gap-3">
       {!team.active ? (
         <>
           <Text className={`text-base leading-6 ${INK}`}>
-            Run {token.symbol || 'this token'}? Sign in with the wallet that holds its switches or created it. Signing
-            in is free and sends nothing.
+            Run {sym}? Sign in with the wallet that holds its switches or created it. Signing in is free and sends
+            nothing.
           </Text>
           <Button isDisabled={!!team.busy} onPress={team.signIn}>
             <Button.Label>{team.busy === 'signin' ? 'Waiting for your wallet…' : 'Sign in as the team'}</Button.Label>
@@ -182,11 +189,12 @@ export function DeskFeatureTeam({ desk, team, vault }: { desk: Desk; team: Team;
             {team.roles.length
               ? `Signed in as ${short(team.signedIn!)}: ${team.roles[0] === CREATOR ? 'CoinGecko lists you as its creator' : `you hold the ${team.roles.join(' and the ')}`}${member ? ', and you’re in its team vault' : ''}.`
               : member
-                ? `Signed in as ${short(team.signedIn!)}: you’re a member of ${token.symbol}'s team vault.`
-                : `Signed in as ${short(team.signedIn!)}, which isn't one of ${token.symbol}'s team wallets. Buyback works from any wallet; the switches only answer to their holder.`}
+                ? `Signed in as ${short(team.signedIn!)}: you’re a member of ${sym}'s team vault.`
+                : `Signed in as ${short(team.signedIn!)}, which isn't one of ${sym}'s team wallets. ${canBuy ? 'Buyback works from any wallet; the switches' : 'The switches'} only answer to their holder.`}
           </Text>
           <Text className={`text-sm leading-5 ${SUB}`}>
-            Buy back, burn and give up sit in the bar at the bottom of the screen; the team vault is below.
+            {canBuy ? 'Buy back, burn and give up' : 'Burn and give up'} sit in the bar at the bottom of the screen; the
+            team vault is below.
           </Text>
         </>
       )}
@@ -215,8 +223,8 @@ function ActionBar({ desk, team }: { desk: Desk; team: Team }) {
   const open = (s: Sheet) => setSheet(s)
   const close = () => setSheet(null)
   const title = {
-    burn: `Burn ${desk.token.symbol}`,
-    buyback: `Buy back ${desk.token.symbol}`,
+    burn: `Burn ${desk.token.symbol || 'tokens'}`,
+    buyback: `Buy back ${desk.token.symbol || 'tokens'}`,
     giveup: 'Give up a switch',
   }
 
@@ -357,6 +365,7 @@ function Buyback({ desk, disabled, refetch, run }: { desk: Desk; disabled: boole
   const wallet = useMobileWallet()
   const [sol, setSol] = useState('0.05')
   const { token } = desk
+  const sym = token.symbol || 'tokens'
   const decimals = desk.chain?.decimals
   const n = Number(sol)
   return (
@@ -398,7 +407,7 @@ function Buyback({ desk, disabled, refetch, run }: { desk: Desk; disabled: boole
               q.priceImpactPct == null ? 'price impact unknown' : `${q.priceImpactPct.toFixed(2)}% price impact`
             const yes = await confirm(
               'Buy back on mainnet?',
-              `Spend ${sol} SOL for about ${tokens.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${token.symbol} through Jupiter (${impact}). This is a real trade.`,
+              `Spend ${sol} SOL for about ${tokens.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${sym} through Jupiter (${impact}). This is a real trade.`,
               'Buy',
             )
             if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }
@@ -407,7 +416,7 @@ function Buyback({ desk, disabled, refetch, run }: { desk: Desk; disabled: boole
             return {
               ok: true,
               signature: sig,
-              text: `Bought back about ${tokens.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${token.symbol}.`,
+              text: `Bought back about ${tokens.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${sym}.`,
             }
           })
         }
@@ -442,6 +451,7 @@ function Burn({
   const [amount, setAmount] = useState('')
   const owner = wallet.account!.address
   const { token } = desk
+  const sym = token.symbol || 'tokens'
   const decimals = desk.chain!.decimals
   const raw = parseAmount(amount, decimals)
   const valid = raw != null && raw > 0n && raw <= balance.raw
@@ -450,7 +460,7 @@ function Burn({
     <View className="gap-3">
       <Text className={`text-sm ${SUB}`}>You hold {balance.ui}.</Text>
       <Input
-        accessibilityLabel={`Amount of ${token.symbol} to burn`}
+        accessibilityLabel={`Amount of ${sym} to burn`}
         editable={!disabled}
         keyboardType="decimal-pad"
         onChangeText={setAmount}
@@ -462,7 +472,7 @@ function Burn({
         onPress={() =>
           run('burn', async () => {
             const yes = await confirm(
-              `Burn ${amount} ${token.symbol}?`,
+              `Burn ${amount} ${sym}?`,
               'Burned tokens are destroyed forever and leave the supply.',
               'Burn',
             )
@@ -479,7 +489,7 @@ function Burn({
             )
             const signature = await send([ix])
             refetch()
-            return { ok: true, signature, text: `Burned ${amount} ${token.symbol}.` }
+            return { ok: true, signature, text: `Burned ${amount} ${sym}.` }
           })
         }
         variant="outline"

@@ -6,6 +6,7 @@ import { Input } from 'heroui-native/input'
 import { useEffect, useState } from 'react'
 import { Linking, Pressable, Text, View } from 'react-native'
 
+import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import {
   apiCluster,
   solscanQuery,
@@ -31,6 +32,7 @@ import {
   RUN_MARGIN_SEC,
   shareText,
   statusText,
+  tokensText,
   vaultSummary,
   vaultWeaknesses,
 } from '@/features/desk/ui/vault-format'
@@ -199,15 +201,14 @@ const DAY = 86_400
 function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
   const now = useNowSec()
   const sym = desk.token.symbol || 'tokens'
-  const dec = desk.chain?.decimals ?? 0
-  const amount = (raw: string) => `${amountText(raw, dec)} ${sym}${shareText(raw, desk)}`
+  const amount = (raw: string) => `${tokensText(raw, desk)}${shareText(raw, desk)}`
   const read = l.sources.filter((s) => s.status === 'ok').map((s) => s.name)
   // With a source unread, every figure covers only the locks that were read: no passes, and said so.
   const partial = read.length < l.sources.length
   const within = partial ? ` in the ${read.join(' and ')} locks read` : ''
   const share =
     l.lockedPct == null
-      ? amount(l.locked)
+      ? amount(l.locked).replace(/^a/, 'A')
       : `${l.lockedPct < 0.01 ? 'Under 0.01' : l.lockedPct.toLocaleString('en-US', { maximumFractionDigits: 2 })}% of the supply`
   return (
     <>
@@ -235,8 +236,8 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
       ) : (
         <>
           <Text className={`text-base leading-6 ${INK}`}>
-            {partial ? `In ${read.join(' and ')} alone, ${share.replace(/^U/, 'u')}` : share} is locked in{' '}
-            {plural(l.count, 'lock', 'locks')}.
+            {partial ? `In ${read.join(' and ')} alone, ${share.replace(/^[UA]/, (c) => c.toLowerCase())}` : share} is
+            locked in {plural(l.count, 'lock', 'locks')}.
           </Text>
           <FindingRow
             finding={
@@ -283,7 +284,7 @@ function LocksBody({ desk, l }: { desk: Desk; l: TokenLocks }) {
               onPress={() => solscan(b.address)}
             >
               <Text className={`text-sm ${INK}`}>
-                {amountText(b.raw, dec)} {sym}{' '}
+                {tokensText(b.raw, desk).replace(/^a/, 'A')}{' '}
                 <Text className={`text-xs ${SUB}`}>
                   {b.source} {b.kind} · {b.until >= 32_503_680_000 ? 'never unlocks' : `until ${dateText(b.until)}`}
                   {b.cancelable ? ' · can be cancelled' : ''}
@@ -356,7 +357,7 @@ function ProposalRow({
   const voted = p.approvals.includes(me) || p.rejections.includes(me)
   const canRun = p.status === 'approved' && (p.readyAt ?? Infinity) + RUN_MARGIN_SEC <= now
   const moving = p.actions.some((a) => a.kind === 'move')
-  const sym = desk.token.symbol
+  const sym = desk.token.symbol || 'this token'
 
   const act = (what: 'approve' | 'reject' | 'execute') =>
     team!.run(what, async () => {
@@ -465,13 +466,24 @@ const NOTICES: [number, string][] = [
 const DEVNET_NOTICES: [number, string][] = [[60, '1 min (test)'], [600, '10 min (test)'], ...NOTICES]
 
 // An on/off option, drawn as a checkbox so it doesn't read as another button.
-function Check({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+function Check({
+  disabled,
+  label,
+  on,
+  onPress,
+}: {
+  disabled?: boolean
+  label: string
+  on: boolean
+  onPress: () => void
+}) {
   const { mutedColor, tintColor } = useTheme()
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: on }}
+      accessibilityState={{ checked: on, disabled }}
       className="min-h-11 flex-row items-center gap-3"
+      disabled={disabled}
       onPress={onPress}
     >
       <Ionicons color={on ? tintColor : mutedColor} name={on ? 'checkbox' : 'square-outline'} size={22} />
@@ -504,8 +516,12 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
   const [others, setOthers] = useState<string[]>([])
   const [draft, setDraft] = useState('')
   const [threshold, setThreshold] = useState(2)
+  const devnet = apiCluster(useAppCluster().cluster.id) === 'solana:devnet'
+  const notices = devnet ? DEVNET_NOTICES : NOTICES
+  const [picked, setNotice] = useState<number | null>(null)
   // A vault's rules are fixed once made, so on devnet start at a minute: a tester who skips the chip can still run.
-  const [notice, setNotice] = useState(apiCluster() === 'solana:devnet' ? 60 : 86_400)
+  // Until a pick, and for a pick the network doesn't offer, the default follows the network.
+  const notice = picked != null && notices.some(([sec]) => sec === picked) ? picked : devnet ? 60 : 86_400
   const [amount, setAmount] = useState('')
   const [lockMint, setLockMint] = useState(false)
   const [lockFreeze, setLockFreeze] = useState(false)
@@ -515,9 +531,12 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
   const need = Math.min(threshold, members.length)
   const holdsMint = desk.chain?.mintAuthority === me
   const holdsFreeze = desk.chain?.freezeAuthority === me
+  // Once a lock hands a switch to the vault, its box hides: a tick left over must not go out with the next lock.
+  const wantMint = lockMint && holdsMint
+  const wantFreeze = lockFreeze && holdsFreeze
   const raw = amount.trim() ? parseAmount(amount, dec) : 0n
   const tooMuch = raw != null && balance.data != null && raw > balance.data.raw
-  const valid = raw != null && !tooMuch && (raw > 0n || lockMint || lockFreeze)
+  const valid = raw != null && !tooMuch && (raw > 0n || wantMint || wantFreeze)
 
   // A vault can't hold anything of this token without tokens or switches to put in.
   if (!holdsMint && !holdsFreeze && balance.data?.raw === 0n) return null
@@ -532,8 +551,8 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
     team.run('lock', async () => {
       const what = [
         raw && raw > 0n ? `${amountText(raw, dec)} ${sym}` : null,
-        lockMint ? 'the mint switch' : null,
-        lockFreeze ? 'the freeze switch' : null,
+        wantMint ? 'the mint switch' : null,
+        wantFreeze ? 'the freeze switch' : null,
       ]
         .filter(Boolean)
         .join(' and ')
@@ -553,12 +572,14 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
       const built = await post<BuiltTx>(`/api/vault/lock?mint=${desk.token.mint}`, {
         amount: (raw ?? 0n).toString(),
         creator: me,
-        switches: { freeze: lockFreeze, mint: lockMint },
+        switches: { freeze: wantFreeze, mint: wantMint },
         // Rules only for a new vault: an existing one keeps its own, and the API refuses a mismatch.
         ...(existing ? {} : { members, noticeSec: notice, threshold: need }),
       })
       const signature = await signBuilt(wallet, built)
       setAmount('')
+      setLockMint(false)
+      setLockFreeze(false)
       void balance.refetch()
       vault.refreshNow().catch(() => {})
       // Holders find a vault through the token's team wallets, or a switch it holds; say so when neither applies.
@@ -566,7 +587,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
         ok: true,
         signature,
         text:
-          lockMint || lockFreeze || desk.team.includes(me) || existing
+          wantMint || wantFreeze || desk.team.includes(me) || existing
             ? `Locked. Every holder now sees the vault on ${sym}’s desk.`
             : `Locked. Holders find this vault on ${sym}’s desk only once it holds a switch or a team wallet made it.`,
       }
@@ -630,7 +651,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
           </View>
           <Text className={`text-xs font-semibold ${SUB}`}>Public notice before it runs</Text>
           <View className="flex-row flex-wrap gap-2">
-            {(apiCluster() === 'solana:devnet' ? DEVNET_NOTICES : NOTICES).map(([sec, label]) => (
+            {notices.map(([sec, label]) => (
               <Chip key={sec} label={label} on={notice === sec} onPress={() => setNotice(sec)} />
             ))}
           </View>
@@ -662,10 +683,20 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
       </View>
       {tooMuch ? <Text className="text-xs text-red-600 dark:text-red-400">That’s more than you hold.</Text> : null}
       {holdsMint ? (
-        <Check label="Also lock the mint switch" on={lockMint} onPress={() => setLockMint(!lockMint)} />
+        <Check
+          disabled={!!team.busy}
+          label="Also lock the mint switch"
+          on={lockMint}
+          onPress={() => setLockMint(!lockMint)}
+        />
       ) : null}
       {holdsFreeze ? (
-        <Check label="Also lock the freeze switch" on={lockFreeze} onPress={() => setLockFreeze(!lockFreeze)} />
+        <Check
+          disabled={!!team.busy}
+          label="Also lock the freeze switch"
+          on={lockFreeze}
+          onPress={() => setLockFreeze(!lockFreeze)}
+        />
       ) : null}
       <Button isDisabled={!!team.busy || !valid} onPress={lock}>
         <Button.Label>{existing ? 'Add to the vault' : 'Lock in a team vault'}</Button.Label>
@@ -681,16 +712,11 @@ type Kind = 'move' | 'burn' | 'mint' | 'giveUpMint' | 'giveUpFreeze'
 function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: TeamVault; vault: Vault }) {
   const wallet = useMobileWallet()
   const me = team.signedIn!
-  const [kind, setKind] = useState<Kind>('move')
+  const [picked, setKind] = useState<Kind>('move')
   const [amount, setAmount] = useState('')
   const [to, setTo] = useState(me)
   const dec = desk.chain!.decimals // VaultTeam shows this form only once the chain is read
   const sym = desk.token.symbol || 'tokens'
-  const raw = parseAmount(amount, dec)
-  const needsAmount = kind === 'move' || kind === 'burn' || kind === 'mint'
-  const needsTo = kind === 'move' || kind === 'mint'
-  const overVault = (kind === 'move' || kind === 'burn') && raw != null && raw > BigInt(v.holds)
-  const valid = (!needsAmount || (raw != null && raw > 0n && !overVault)) && (!needsTo || isAddress(to))
   const kinds: [Kind, string][] = [
     ['move', 'Move tokens'],
     ['burn', 'Burn'],
@@ -698,6 +724,13 @@ function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: Team
     ...(v.switches.mint ? ([['giveUpMint', 'Give up mint switch']] as [Kind, string][]) : []),
     ...(v.switches.freeze ? ([['giveUpFreeze', 'Give up freeze switch']] as [Kind, string][]) : []),
   ]
+  // The vault can lose a switch while this is open (giving up the mint switch takes "Print more" with it).
+  const kind = kinds.some(([k]) => k === picked) ? picked : 'move'
+  const raw = parseAmount(amount, dec)
+  const needsAmount = kind === 'move' || kind === 'burn' || kind === 'mint'
+  const needsTo = kind === 'move' || kind === 'mint'
+  const overVault = (kind === 'move' || kind === 'burn') && raw != null && raw > BigInt(v.holds)
+  const valid = (!needsAmount || (raw != null && raw > 0n && !overVault)) && (!needsTo || isAddress(to))
 
   const propose = () =>
     team.run('propose', async () => {

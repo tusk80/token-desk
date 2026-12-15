@@ -31,6 +31,10 @@ export function amountText(raw: string | bigint, decimals: number) {
   return (Number(raw) / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: 2 })
 }
 
+// Raw units need the token's decimals: without the chain read, a guess would be off by a factor of 10 for each.
+export const tokensText = (raw: string, desk: Desk, what = desk.token.symbol || 'tokens') =>
+  desk.chain ? `${amountText(raw, desk.chain.decimals)} ${what}` : `an amount of ${what} that Token Desk can’t read yet`
+
 export function shareText(raw: string, desk: Desk) {
   const supply = desk.chain?.supply ? BigInt(desk.chain.supply) : 0n
   if (!supply) return ''
@@ -43,14 +47,13 @@ export const dateText = (sec: number) =>
 
 export function actionText(a: VaultAction, desk: Desk) {
   const sym = desk.token.symbol || 'tokens'
-  const dec = desk.chain?.decimals ?? 0
   switch (a.kind) {
     case 'move':
-      return `Move ${amountText(a.amount, dec)} ${sym}${shareText(a.amount, desk)}${a.to ? ` to ${short(a.to)}` : ''}`
+      return `Move ${tokensText(a.amount, desk)}${shareText(a.amount, desk)}${a.to ? ` to ${short(a.to)}` : ''}`
     case 'burn':
-      return `Burn ${amountText(a.amount, dec)} ${sym}${shareText(a.amount, desk)}`
+      return `Burn ${tokensText(a.amount, desk)}${shareText(a.amount, desk)}`
     case 'mint':
-      return `Print ${amountText(a.amount, dec)} new ${sym}${a.to ? ` to ${short(a.to)}` : ''}`
+      return `Print ${tokensText(a.amount, desk, `new ${sym}`)}${a.to ? ` to ${short(a.to)}` : ''}`
     case 'switch':
       return a.to ? `Hand the ${a.which} switch to ${short(a.to)}` : `Give up the ${a.which} switch for good`
     case 'rules':
@@ -109,11 +112,10 @@ export function vaultWeaknesses(v: TeamVault) {
 }
 
 export function vaultSummary(v: TeamVault, desk: Desk) {
-  const sym = desk.token.symbol || 'tokens'
   const locked =
     v.sharePct != null
       ? `${v.sharePct.toLocaleString('en-US', { maximumFractionDigits: 2 })}% of the supply`
-      : `${amountText(v.holds, desk.chain?.decimals ?? 0)} ${sym}`
+      : tokensText(v.holds, desk).replace(/^a/, 'A')
   return `${locked} is in a team vault: moving it needs ${v.threshold} of ${plural(v.members.length, 'team wallet', 'team wallets')} and ${noticePhrase(v.noticeSec, 'public notice')}`
 }
 

@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from 'heroui-native/button'
 import { Switch } from 'heroui-native/switch'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
 import { useWatchlist } from '@/features/desk/data-access/watchlist'
@@ -26,7 +26,11 @@ export function DeskAlertsCard() {
   const note = result?.names === names ? result.text : null
   const setNote = (text: string | null) => setResult(text ? { names, text } : null)
 
+  // busy disables the controls only after a render: a fast double tap mustn't start two requests.
+  const acting = useRef(false)
   async function act(fn: () => Promise<string | null>) {
+    if (acting.current) return
+    acting.current = true
     setBusy(true)
     setNote(null)
     try {
@@ -34,6 +38,7 @@ export function DeskAlertsCard() {
     } catch (e) {
       setNote(formatError(e))
     } finally {
+      acting.current = false
       setBusy(false)
       void enabled.refetch()
     }

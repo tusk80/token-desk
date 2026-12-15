@@ -51,9 +51,11 @@ export function mix(a: string, b: string, t: number) {
 }
 
 // Truncated, not rounded: a gap under 1% never reads as 1.00%, so the label agrees with the 1% rule.
+// The sign comes from the truncated value, so a gap that truncates to zero reads 0.00%, not +0.00%.
 export const gapPct = (n: number) => {
   const d = Math.abs(n) < 10 ? 2 : 1
-  return `${n > 0 ? '+' : ''}${(Math.trunc(n * 10 ** d) / 10 ** d).toFixed(d)}%`
+  const t = Math.trunc(n * 10 ** d) / 10 ** d
+  return `${t > 0 ? '+' : ''}${t.toFixed(d)}%`
 }
 export const useChartColors = (): ChartColors => (useUniwind().theme === 'dark' ? DARK : LIGHT)
 

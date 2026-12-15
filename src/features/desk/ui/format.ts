@@ -46,8 +46,8 @@ const DEXES: Record<string, string> = {
   raydium: 'Raydium',
   'raydium-clmm': 'Raydium CLMM',
 }
-// CoinGecko's dex ids ("raydium-clmm") as people write them.
-export const dexName = (id: string) => DEXES[id] ?? id.charAt(0).toUpperCase() + id.slice(1)
+// CoinGecko's dex ids ("raydium-clmm") as people write them. The server sends "" when CoinGecko names none.
+export const dexName = (id: string) => DEXES[id] ?? (id ? id.charAt(0).toUpperCase() + id.slice(1) : 'an unnamed DEX')
 
 export function span(from: string, to: string) {
   const min = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 60_000))

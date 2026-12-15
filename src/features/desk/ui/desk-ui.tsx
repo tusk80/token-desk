@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Skeleton } from 'heroui-native/skeleton'
-import type { ComponentProps, ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Image, Linking, Pressable, Text, View } from 'react-native'
 
 import { useTheme } from '@/features/shell/data-access/use-theme'
@@ -48,16 +48,23 @@ export function Panel({ children, title }: { children: ReactNode; title: string 
 }
 
 // A thin ring keeps dark logos visible on the dark theme and light ones on the light theme.
-// No image: the symbol's first letter, not a blank circle.
+// No image, or one that fails to load: the symbol's first letter, not a blank circle.
 export function TokenLogo({ size, symbol, uri }: { size: number; symbol?: string; uri: string | null | undefined }) {
   const style = { borderRadius: size / 2, height: size, width: size }
+  // The uri that failed, not a flag: a card swaps the starred image for the desk's, which may load.
+  const [failed, setFailed] = useState<string | null>(null)
   return (
     <View
       className="items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800"
       style={style}
     >
-      {uri ? (
-        <Image accessibilityIgnoresInvertColors source={{ uri }} style={{ height: '100%', width: '100%' }} />
+      {uri && uri !== failed ? (
+        <Image
+          accessibilityIgnoresInvertColors
+          onError={() => setFailed(uri)}
+          source={{ uri }}
+          style={{ height: '100%', width: '100%' }}
+        />
       ) : symbol ? (
         <Text className={`font-semibold ${SUB}`} importantForAccessibility="no" style={{ fontSize: size * 0.4 }}>
           {[...symbol][0].toUpperCase()}

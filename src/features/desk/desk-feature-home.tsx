@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router'
 import { Button } from 'heroui-native/button'
 import { Input } from 'heroui-native/input'
 import { Skeleton } from 'heroui-native/skeleton'
-import { useRef, useState, type ComponentRef } from 'react'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
@@ -51,6 +51,8 @@ export function DeskFeatureHome() {
       page.current?.scrollToEnd()
     })
   }
+  // Leaving the screen before the keyboard shows must not leave the listener behind.
+  useEffect(() => () => keyboardSub.current?.remove(), [])
 
   return (
     <ShellUiPage ref={page}>
@@ -172,8 +174,9 @@ function TokenCard({ onOpen, token }: { onOpen: (mint: string) => void; token: W
         <Text className="text-sm text-red-600 dark:text-red-400">Couldn’t load: {desk.error?.message}</Text>
       ) : signals.length ? (
         <View className="flex-row flex-wrap gap-1.5">
-          {signals.map((s) => (
-            <Signal finding={s} key={s.label} />
+          {/* Two proposals can share a label ("Team move proposed"), so the key carries the place too. */}
+          {signals.map((s, i) => (
+            <Signal finding={s} key={`${i}:${s.label}`} />
           ))}
         </View>
       ) : null}
@@ -228,8 +231,12 @@ function TryVault({ onOpen }: { onOpen: (mint: string) => void }) {
   const wallet = useMobileWallet()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // busy disables the button only after a render: a fast double tap mustn't visit the wallet twice.
+  const making = useRef(false)
 
   async function make() {
+    if (making.current) return
+    making.current = true
     setBusy(true)
     setError(null)
     try {
@@ -253,6 +260,7 @@ function TryVault({ onOpen }: { onOpen: (mint: string) => void }) {
     } catch (e) {
       setError(formatError(e))
     } finally {
+      making.current = false
       setBusy(false)
     }
   }
