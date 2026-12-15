@@ -271,6 +271,7 @@ async function flow(env: Env, mint: string, pools: string[]) {
 
 // One candle per 15 min, 1 h or 4 h: about a hundred and fifty points, enough for a phone-wide line.
 const CHART_RANGES = { "1d": "minute?aggregate=15&limit=96", "7d": "hour?aggregate=1&limit=168", "30d": "hour?aggregate=4&limit=180" };
+const CHART_SECONDS = { "1d": 86_400, "7d": 604_800, "30d": 2_592_000 };
 type ChartRange = keyof typeof CHART_RANGES;
 const isChartRange = (s: string | null): s is ChartRange => !!s && Object.hasOwn(CHART_RANGES, s);
 
@@ -281,8 +282,10 @@ async function chart(env: Env, mint: string, pool: string, range: ChartRange) {
     env,
     `/onchain/networks/solana/pools/${pool}/ohlcv/${CHART_RANGES[range]}&token=${mint}&currency=usd&include_empty_intervals=true`,
   );
+  // CoinGecko's candles end at the pool's last trade, not now: a pool idle for a year would chart that year as today.
+  const since = Date.now() / 1000 - CHART_SECONDS[range];
   const points = (raw.data?.attributes?.ohlcv_list ?? [])
-    .filter((c) => c.length >= 6 && c.every(Number.isFinite))
+    .filter((c) => c.length >= 6 && c.every(Number.isFinite) && c[0] >= since)
     .map(([t, , high, low, close, volume]) => ({ t, high, low, close, volume }))
     .sort((a, b) => a.t - b.t);
   return { points, at: new Date().toISOString() };
