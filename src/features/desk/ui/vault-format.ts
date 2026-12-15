@@ -120,7 +120,7 @@ export function vaultFindings(lookup: VaultLookup | undefined, desk: Desk, nowSe
     return [
       {
         label: 'No team vault',
-        text: `No team vault holds ${desk.token.symbol || 'this token'} or its switches: team tokens can move without notice`,
+        text: `No team vault found for ${desk.token.symbol || 'this token'}: team tokens can move without notice`,
         tone: 'info',
       },
     ]

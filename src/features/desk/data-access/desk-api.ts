@@ -50,6 +50,7 @@ export interface Desk {
     coingeckoId: string | null
     priceUsd: number | null
     marketCapUsd: number | null
+    marketCapIsFdv?: boolean // CoinGecko had no market cap, so marketCapUsd is the FDV
     liquidityUsd: number | null
     volume24hUsd: number | null
     holders: { count: number | null; top10Pct: number | null } | null

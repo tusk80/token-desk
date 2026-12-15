@@ -108,7 +108,7 @@ export function HoldersCard({ desk, vault }: { desk: Desk; vault: Vault }) {
           {outside.length ? (
             <Line
               good={false}
-              text={`Team wallets hold ${pct(outsidePct, 2)} of the supply outside any vault: that can move with no notice`}
+              text={`Known team wallets in the top 20 hold ${pct(outsidePct, 2)} of the supply outside any vault: that can move with no notice`}
             />
           ) : null}
           {list.slice(0, 10).map((h) => {
@@ -522,7 +522,15 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
       setAmount('')
       void balance.refetch()
       void vault.refreshNow()
-      return { ok: true, signature, text: `Locked. Every holder now sees the vault on ${sym}’s desk.` }
+      // Holders find a vault through the token's team wallets, or a switch it holds; say so when neither applies.
+      return {
+        ok: true,
+        signature,
+        text:
+          lockMint || lockFreeze || desk.team.includes(me) || existing
+            ? `Locked. Every holder now sees the vault on ${sym}’s desk.`
+            : `Locked. Holders find this vault on ${sym}’s desk only once it holds a switch or a team wallet made it.`,
+      }
     })
 
   return (
@@ -531,7 +539,7 @@ function LockForm({ desk, existing, team, vault }: { desk: Desk; existing?: Team
         <>
           <Text className={`text-sm leading-5 ${INK}`}>
             Put your {sym} and switches in a Squads vault. After that they move only when enough team wallets approve,
-            and only after a public notice that every holder sees with a countdown.
+            and only after a public notice, shown with a countdown on the token’s desk.
           </Text>
           <Text className={`text-xs font-semibold ${SUB}`}>Team wallets</Text>
           {members.map((m) => (
@@ -664,7 +672,7 @@ function ProposeForm({ desk, team, v, vault }: { desk: Desk; team: Team; v: Team
               : { amount: raw!.toString(), kind, to: to.trim() }
       const yes = await confirm(
         'Propose this to the team?',
-        `It shows on ${sym}’s desk for every holder right away. It runs only after ${v.threshold} of ${v.members.length} team wallets approve (yours counts now) and ${noticeText(v.noticeSec)} of notice.`,
+        `It shows on the vault card on ${sym}’s desk right away. It runs only after ${v.threshold} of ${v.members.length} team wallets approve (yours counts now) and ${noticeText(v.noticeSec)} of notice.`,
         'Propose',
       )
       if (!yes) return { ok: false, text: 'Cancelled. Nothing was sent.' }

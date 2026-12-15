@@ -187,7 +187,7 @@ export function flowFindings(flow: FlowResult): Finding[] {
   const w = flow.washEvidence
   if (w.roundTrippers.length) {
     const share = w.totalUsd ? (w.roundTripUsd / w.totalUsd) * 100 : 0
-    const wallets = new Set(w.roundTrippers.map((r) => r.wallet)).size
+    const wallets = w.roundTripWallets
     out.push({
       go: 'flow',
       text: `${usd(w.roundTripUsd)} (${pct(share, 0)}) of the volume is round trips: ${plural(wallets, 'wallet', 'wallets')} bought and sold back to flat`,
@@ -199,10 +199,10 @@ export function flowFindings(flow: FlowResult): Finding[] {
       text: 'No round-trip volume: no wallet bought and sold back to flat in one pool',
       tone: 'ok',
     })
-  if (w.sameBlockWallets.length)
+  if (w.sameBlockCount)
     out.push({
       go: 'flow',
-      text: `${plural(w.sameBlockWallets.length, 'wallet', 'wallets')} bought and sold in one pool in the same block: bots`,
+      text: `${plural(w.sameBlockCount, 'wallet', 'wallets')} bought and sold in one pool in the same block: bots`,
       tone: 'warn',
     })
   if (w.anomalous.trades)

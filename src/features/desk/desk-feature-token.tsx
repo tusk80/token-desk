@@ -154,19 +154,23 @@ function Loaded({
   const locks = useLocks(desk.token.mint)
   const client = useQueryClient()
   const [segment, setSegment] = useState<Segment>('overview')
+  // Kept here, not in the card: each tab remounts its view, and the range should survive a trip to Pools.
+  const [range, setRange] = useState<ChartRange>('7d')
+  const [pulling, setPulling] = useState(false)
   const refresh = (
     <RefreshControl
       colors={[tintColor]}
-      onRefresh={() =>
+      onRefresh={() => {
+        setPulling(true)
         void Promise.all([
           refetch(),
           vault.refetch(),
           locks.refetch(),
           client.refetchQueries({ queryKey: ['chart', desk.token.mint], type: 'active' }),
-        ])
-      }
+        ]).finally(() => setPulling(false))
+      }}
       progressBackgroundColor={isDark ? '#262626' : '#FFFFFF'}
-      refreshing={refreshing || vault.isRefetching}
+      refreshing={pulling || refreshing || vault.isRefetching}
     />
   )
   // Views are tabs inside one screen: BACK steps out of a view to Overview before it leaves the desk.
@@ -211,7 +215,16 @@ function Loaded({
         {segment === 'overview' ? (
           <>
             {/* The market first, then who can move the team's tokens and what they plan. */}
-            <Overview depth={depth} desk={desk} flow={flow} go={setSegment} hasPools={hasPools} vault={vault.data} />
+            <Overview
+              depth={depth}
+              desk={desk}
+              flow={flow}
+              go={setSegment}
+              hasPools={hasPools}
+              range={range}
+              setRange={setRange}
+              vault={vault.data}
+            />
             <VaultCard desk={desk} team={team} vault={vault} />
             <LocksCard desk={desk} locks={locks} />
             <HoldersCard desk={desk} vault={vault} />
@@ -282,6 +295,8 @@ function Overview({
   flow,
   go,
   hasPools,
+  range,
+  setRange,
   vault,
 }: {
   depth: Depth
@@ -289,6 +304,8 @@ function Overview({
   flow: Flow
   go: (s: Segment) => void
   hasPools: boolean
+  range: ChartRange
+  setRange: (r: ChartRange) => void
   vault?: VaultLookup
 }) {
   const now = useNowSec()
@@ -330,7 +347,7 @@ function Overview({
   return (
     <>
       <KeyStats desk={desk} />
-      <PriceCard desk={desk} />
+      <PriceCard desk={desk} range={range} setRange={setRange} />
       <Panel title={attention.length ? `Needs attention · ${attention.length}` : 'Needs attention'}>
         {attention.map(row)}
         {!attention.length && !loading ? (
@@ -363,9 +380,8 @@ function mainPool(desk: Desk) {
   )
 }
 
-function PriceCard({ desk }: { desk: Desk }) {
+function PriceCard({ desk, range, setRange }: { desk: Desk; range: ChartRange; setRange: (r: ChartRange) => void }) {
   const k = useChartColors()
-  const [range, setRange] = useState<ChartRange>('7d')
   const pool = mainPool(desk)
   const chart = useChart(desk.token.mint, pool?.address, range)
   const points = chart.data?.points ?? []
@@ -722,7 +738,7 @@ function Wash({ flow }: { flow: FlowResult }) {
   // Arbitrage is buying in one pool and selling in another: with one pool's trades it can't be seen at all.
   const onePool = flow.windows.length < 2
   const share = w.totalUsd ? (w.roundTripUsd / w.totalUsd) * 100 : 0
-  const washers = new Set(w.roundTrippers.map((r) => r.wallet)).size
+  const washers = w.roundTripWallets
   // Round trips and arbitrage come from different wallets, so the three parts add up to the total.
   const parts = [
     {
@@ -795,10 +811,10 @@ function Wash({ flow }: { flow: FlowResult }) {
         />
       ))}
       <Line
-        good={w.sameBlockWallets.length === 0}
+        good={w.sameBlockCount === 0}
         text={
-          w.sameBlockWallets.length
-            ? `${plural(w.sameBlockWallets.length, 'wallet', 'wallets')} bought and sold in the same pool in the same block: bots`
+          w.sameBlockCount
+            ? `${plural(w.sameBlockCount, 'wallet', 'wallets')} bought and sold in the same pool in the same block: bots`
             : 'No wallet traded both ways in one pool in one block'
         }
       />
@@ -926,7 +942,7 @@ function KeyStats({ desk }: { desk: Desk }) {
         </Ring>
       </Chart>
       <View className="flex-1 gap-2">
-        <StatRow label="Market cap" value={usd(token.marketCapUsd)} />
+        <StatRow label={token.marketCapIsFdv ? 'FDV' : 'Market cap'} value={usd(token.marketCapUsd)} />
         <StatRow label={money?.capped ? 'In top 20 pools' : 'Money in pools'} value={usd(money?.usd)} />
         <StatRow label="Traded 24h" value={usd(token.volume24hUsd)} />
         <StatRow label="Holders" value={token.holders?.count != null ? count(token.holders.count) : '–'} />

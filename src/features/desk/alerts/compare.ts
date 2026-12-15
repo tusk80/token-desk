@@ -83,7 +83,7 @@ export function compare(prev: Snapshot, next: Snapshot): string[] {
   const wasOff = new Set(prev.offPools.map((p) => p.address))
   for (const p of next.offPools.filter((x) => !wasOff.has(x.address)))
     out.push(
-      `${p.name} is ${p.gapPct > 0 ? '+' : ''}${p.gapPct.toFixed(1)}% off the main pool: arbitrage bots will drain it.`,
+      `${p.name} is ${p.gapPct > 0 ? '+' : ''}${p.gapPct.toFixed(1)}% off the main pool: arbitrage bots trade against it.`,
     )
 
   return out

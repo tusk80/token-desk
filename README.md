@@ -51,14 +51,14 @@ inside the APK. It can't sign for you, send anything from your wallet, or hold y
 the mainnet server holds no Solana key at all, and the devnet copy holds one throwaway devnet key that pays for free
 test tokens (devnet tokens and SOL have no value). This is everything they receive:
 
-| Request                    | It receives                                                      | What it does                                                                                                              |
-| -------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Open a token               | The token's address                                              | Reads public data from CoinGecko, Jupiter and Solana and builds the cards                                                 |
-| Read the vault             | The token's address, and your public wallet address if signed in | Finds the token's team vaults and reads their proposals from Solana                                                       |
-| Lock, propose, vote or run | Public wallet addresses, amounts, and the vault's rules          | Builds the unsigned Squads transaction and returns it. Only your wallet can sign it.                                      |
-| Buy back                   | Your public wallet address and the SOL amount                    | Asks Jupiter for an unsigned swap for that address and returns it. Only your wallet can sign it.                          |
-| Solana reads (`/rpc`)      | Public addresses and transaction ids                             | Forwards read-only calls to a Solana node. Requests to send a transaction are refused.                                    |
-| Make a test token (devnet) | Your public wallet address                                       | Makes a test token whose supply and switches are yours, and tops your wallet up to 0.02 devnet SOL for fees. Devnet only. |
+| Request                    | It receives                                                      | What it does                                                                                                                                     |
+| -------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Open a token               | The token's address                                              | Reads public data from CoinGecko, Jupiter and Solana and builds the cards                                                                        |
+| Read the vault             | The token's address, and your public wallet address if signed in | Finds the token's team vaults and reads their proposals from Solana                                                                              |
+| Lock, propose, vote or run | Public wallet addresses, amounts, and the vault's rules          | Builds the unsigned Squads transaction and returns it. Only your wallet can sign it.                                                             |
+| Buy back                   | Your public wallet address and the SOL amount                    | Asks Jupiter for an unsigned swap for that address and returns it. Only your wallet can sign it.                                                 |
+| Solana reads (`/rpc`)      | Public addresses and transaction ids                             | Forwards read-only calls to a Solana node. Requests to send a transaction are refused.                                                           |
+| Make a test token (devnet) | Your public wallet address                                       | Makes a test token whose supply and switches are yours, and tops your wallet up to 0.02 devnet SOL for fees. Devnet only, 3 an hour per network. |
 
 It has no database, user accounts or analytics, and everything it sees is public on chain. Its logs strip API keys and
 RPC URLs before writing anything (tested in `server/test/secrets.test.ts`). The code is in [`server/`](server/) if you
@@ -139,7 +139,7 @@ on-chain API. The mainnet server uses the Analyst plan.
 | `/onchain/networks/solana/tokens/{mint}/top_holders`      | The 20 largest holders with labels and share of supply, for the Top holders card (Analyst plan)                                   |
 | `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` | The Price card: the main pool's candles in USD for 24 hours, 7 days or 30 days, priced on the token's side of the pair            |
 
-Three details affect whether the numbers are right. Tests for the first two are in `server/test/`.
+Four details affect whether the numbers are right. Tests for the first, second and fourth are in `server/test/`.
 
 - CoinGecko gives a pool's price, buys and sells for its base token. When the token you're looking at is the quote
   side (JUP in the `MET / JUP` pool), the server reads the quote price and swaps buys with sells.
@@ -147,6 +147,9 @@ Three details affect whether the numbers are right. Tests for the first two are 
   those trades actually cover.
 - CoinGecko labels some unknown holders "Wallet 3". The Top holders card shows only real labels, such as an exchange
   name, and the address otherwise. Without the Analyst plan the card shows as "Couldn't check".
+- Spam pools against fake tickers can claim billions in liquidity (seen on USDC). A pool claiming over 2.5x the
+  token's whole reserve, and over $1M, is left out of the desk and listed under "Couldn't check", so it can't become
+  the main pool.
 
 The CoinGecko key is a Cloudflare Worker secret. We searched the app's built JavaScript bundle for the key and for
 `api.coingecko.com` and found neither.
@@ -178,7 +181,7 @@ template's `.skr` domain and Seeker Genesis Token badge on the Wallet tab are st
 
 | What                                  | How                                                                                                                                                                                                                                                                                 |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server logic                          | 51 unit tests (`npm test` in `server/`): pools, quote-side tokens, flow, volume evidence, lock decoding, vault input checks, top holders, log redaction                                                                                                                             |
+| Server logic                          | 54 unit tests (`npm test` in `server/`): pools, quote-side tokens, spam pools, flow, volume evidence, depth, lock decoding, vault input checks, top holders, assetlinks, the devnet-only test tokens, log redaction                                                                 |
 | The whole vault flow, offline         | `server/scripts/vault-e2e.ts` runs the real Squads, Token and Token-2022 programs in LiteSVM: lock, propose, approve, early run refused, run after notice, reject                                                                                                                   |
 | The whole vault flow, on devnet       | `server/scripts/vault-devnet.ts` drives the deployed devnet server with test wallets: locked 40% of a Token-2022 token and both switches (2 of 2, 5-minute notice), proposed a 5% move, approved it from the second member, had the early run refused, and ran it after the notice  |
 | Holder screens                        | Android emulator against the devnet server: vault card, proposal countdown, "Done" after the run                                                                                                                                                                                    |
