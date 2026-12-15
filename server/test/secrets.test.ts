@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { jup, keyedRpc, redact } from "../src/index";
 
-const key = "0f8e7d6c-1234-4abc-9def-001122334455";
+// A made-up key in the Helius shape, so the UUID scrub is tested without a real key.
+const key = "12345678-aaaa-4bbb-8ccc-123456789abc";
 const env = (rpc?: string) => ({ CG_API_KEY: "CG-secretsecret123", JUP_API: "x", SOLANA_RPC_URL: rpc }) as any;
 
 describe("secrets stay out of logs", () => {
